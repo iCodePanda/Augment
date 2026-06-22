@@ -165,4 +165,3 @@ By default, augmentations vanish on refresh. But users will often click into a r
 - Will the hackathon provide model credits for the agent?
 
 ---
-
