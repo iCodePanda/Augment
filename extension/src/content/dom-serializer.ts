@@ -1,0 +1,117 @@
+// Produces a compact, token-budgeted outline of the live DOM for the planning LLM.
+// Goals: keep enough structure + identifiers (id/class/role/text) for the model to
+// write good selectors, while stripping noise (scripts, styles, svg, hidden nodes)
+// and capping total size.
+
+const SKIP_TAGS = new Set([
+  "script",
+  "style",
+  "noscript",
+  "svg",
+  "path",
+  "canvas",
+  "template",
+  "link",
+  "meta",
+  "iframe",
+  "object",
+  "embed",
+]);
+
+const ALLOWED_ATTRS = [
+  "id",
+  "class",
+  "role",
+  "type",
+  "name",
+  "placeholder",
+  "alt",
+  "title",
+  "href",
+  "aria-label",
+  "data-testid",
+];
+
+const MAX_CLASS_TOKENS = 6;
+const MAX_TEXT = 120;
+const MAX_DEPTH = 14;
+
+export function serializeDom(maxChars = 14000): string {
+  const out: string[] = [];
+  let used = 0;
+  let truncated = false;
+
+  const push = (s: string): boolean => {
+    if (used + s.length > maxChars) {
+      truncated = true;
+      return false;
+    }
+    out.push(s);
+    used += s.length;
+    return true;
+  };
+
+  const walk = (el: Element, depth: number): void => {
+    if (truncated) return;
+    const tag = el.tagName.toLowerCase();
+    if (SKIP_TAGS.has(tag)) return;
+    if (isHidden(el)) return;
+
+    const indent = "  ".repeat(Math.min(depth, MAX_DEPTH));
+    const attrs = collectAttrs(el);
+    const text = directText(el);
+    const line = `${indent}<${tag}${attrs}>${text ? " " + truncate(text, MAX_TEXT) : ""}\n`;
+    if (!push(line)) return;
+
+    if (depth >= MAX_DEPTH) return;
+    for (const child of Array.from(el.children)) {
+      if (truncated) break;
+      walk(child, depth + 1);
+    }
+  };
+
+  if (document.body) walk(document.body, 0);
+  let result = out.join("");
+  if (truncated) result += "<!-- …DOM truncated… -->\n";
+  return result;
+}
+
+function isHidden(el: Element): boolean {
+  try {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return true;
+  } catch {
+    /* getComputedStyle can throw on detached nodes; treat as visible */
+  }
+  return false;
+}
+
+function collectAttrs(el: Element): string {
+  const parts: string[] = [];
+  for (const name of ALLOWED_ATTRS) {
+    const raw = el.getAttribute(name);
+    if (raw == null || raw === "") continue;
+    let value = raw;
+    if (name === "class") {
+      value = raw.trim().split(/\s+/).slice(0, MAX_CLASS_TOKENS).join(" ");
+    }
+    parts.push(`${name}="${escapeAttr(truncate(value, 80))}"`);
+  }
+  return parts.length ? " " + parts.join(" ") : "";
+}
+
+function directText(el: Element): string {
+  let text = "";
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
+  }
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function truncate(s: string, max: number): string {
+  return s.length > max ? s.slice(0, max) + "…" : s;
+}
+
+function escapeAttr(s: string): string {
+  return s.replace(/"/g, "'");
+}

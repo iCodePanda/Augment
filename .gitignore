@@ -1,0 +1,20 @@
+# Dependencies & build output (package-level .gitignore files also apply)
+node_modules/
+dist/
+build/
+
+# Environment files & secrets — never commit a real .env
+.env
+.env.*
+!.env.example
+
+# Logs & debug output
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# OS & editor cruft
+.DS_Store
+Thumbs.db
+*.swp

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Augment",
+  "version": "0.1.0",
+  "description": "Reshape any web page with a natural-language prompt.",
+  "minimum_chrome_version": "114",
+  "permissions": ["scripting", "storage", "sidePanel", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open Augment"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}
