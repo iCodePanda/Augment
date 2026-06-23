@@ -61,7 +61,10 @@ async function init(): Promise<void> {
   els.run.addEventListener("click", onRun);
   els.reset.addEventListener("click", onReset);
   els.prompt.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") onRun();
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      onRun();
+    }
   });
   els.examples.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
