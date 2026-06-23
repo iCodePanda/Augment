@@ -7,9 +7,16 @@ import { callAnthropic } from "./anthropic";
 // architecture doc). Swapping providers — or routing through a backend later — only
 // touches this file.
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface CompletionRequest {
   system: string;
   user: string;
+  /** Prior conversation turns (oldest first). */
+  history?: ChatMessage[];
 }
 
 export async function generateCompletion(

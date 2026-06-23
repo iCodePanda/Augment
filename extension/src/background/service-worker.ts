@@ -6,8 +6,13 @@
 import { loadApiKey, loadSettings } from "../shared/settings";
 import { buildSystemPrompt, buildUserPrompt } from "../shared/prompt";
 import { generateCompletion } from "../shared/llm/gateway";
+import type { ChatMessage } from "../shared/llm/gateway";
 import { parsePlan } from "../shared/plan";
 import type { PanelToSw, SwToPanel, ExtractResult, ApplyResult } from "../shared/types";
+
+// Per-tab conversation history (cleared on reset, tab close, or navigation).
+const tabHistory = new Map<number, ChatMessage[]>();
+const MAX_HISTORY_TURNS = 10; // keep last N user+assistant pairs
 
 // Open the side panel when the toolbar icon is clicked.
 chrome.runtime.onInstalled.addListener(() => {
@@ -66,13 +71,22 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     request: prompt,
   });
 
-  const raw = await generateCompletion(settings, apiKey, { system, user });
+  const raw = await generateCompletion(settings, apiKey, { system, user, history: tabHistory.get(tab.id!) ?? [] });
   console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
   const parsed = parsePlan(raw);
   if (!parsed.ok) {
     post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
     return;
   }
+
+  // Record this turn in conversation history.
+  const hist = tabHistory.get(tab.id!) ?? [];
+  hist.push({ role: "user", content: prompt });
+  hist.push({ role: "assistant", content: raw });
+  // Trim to keep only the last N pairs.
+  while (hist.length > MAX_HISTORY_TURNS * 2) { hist.shift(); hist.shift(); }
+  tabHistory.set(tab.id!, hist);
+
   if (parsed.plan.answer) {
     post(port, { type: "ANSWER", summary: parsed.plan.summary || "Answer", answer: parsed.plan.answer });
     return;
@@ -110,6 +124,7 @@ async function resetPage(port: chrome.runtime.Port): Promise<void> {
   }
   const res = await sendToTab(tab.id, { type: "RESET" });
   if (res && (res as { ok: boolean }).ok) {
+    tabHistory.delete(tab.id!);
     post(port, { type: "DONE", summary: "Page reset to its original state.", appliedCount: 0 });
   } else {
     post(port, { type: "ERROR", message: "Nothing to reset on this page." });
@@ -117,6 +132,12 @@ async function resetPage(port: chrome.runtime.Port): Promise<void> {
 }
 
 // ---- helpers ----
+
+// Clear conversation history when a tab is closed or navigates to a new page.
+chrome.tabs.onRemoved.addListener((tabId) => tabHistory.delete(tabId));
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url) tabHistory.delete(tabId);
+});
 
 async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

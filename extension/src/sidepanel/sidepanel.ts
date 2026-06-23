@@ -111,7 +111,6 @@ function onRun(): void {
     return;
   }
   setBusy(true);
-  clearLog();
   addLog(`You: ${prompt}`, "status");
   send({ type: "RUN_AUGMENT", prompt });
 }
