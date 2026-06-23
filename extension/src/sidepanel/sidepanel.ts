@@ -143,6 +143,11 @@ function handleSwMessage(msg: SwToPanel, port: chrome.runtime.Port): void {
       finish(port);
       break;
     }
+    case "ANSWER":
+      addLog(`${msg.summary}`, "status");
+      addLog(msg.answer, "ok");
+      finish(port);
+      break;
     case "REFUSED":
       addLog(`✗ ${msg.reason}`, "refused");
       finish(port);

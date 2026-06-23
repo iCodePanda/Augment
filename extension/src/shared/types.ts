@@ -9,6 +9,7 @@ export type PanelToSw =
 export type SwToPanel =
   | { type: "STATUS"; message: string }
   | { type: "DONE"; summary: string; appliedCount: number; errors?: string[] }
+  | { type: "ANSWER"; summary: string; answer: string }
   | { type: "REFUSED"; reason: string }
   | { type: "ERROR"; message: string };
 

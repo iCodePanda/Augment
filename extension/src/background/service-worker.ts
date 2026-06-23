@@ -67,13 +67,23 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   });
 
   const raw = await generateCompletion(settings, apiKey, { system, user });
+  console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
   const parsed = parsePlan(raw);
   if (!parsed.ok) {
     post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
     return;
   }
+  if (parsed.plan.answer) {
+    post(port, { type: "ANSWER", summary: parsed.plan.summary || "Answer", answer: parsed.plan.answer });
+    return;
+  }
   if (parsed.plan.refused) {
     post(port, { type: "REFUSED", reason: parsed.plan.refused.reason || "That request can't be fulfilled." });
+    return;
+  }
+  // If the model returned zero ops and a non-trivial summary, treat it as an answer.
+  if (parsed.plan.ops.length === 0 && !parsed.plan.refused) {
+    post(port, { type: "ANSWER", summary: "Answer", answer: parsed.plan.summary || "No changes needed." });
     return;
   }
 
