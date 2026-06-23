@@ -1,0 +1,11 @@
+node_modules/
+dist/
+
+# Environment files & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & OS cruft
+*.log
+.DS_Store

@@ -1,0 +1,153 @@
+// Service worker: the orchestrator. It owns the API key (kept out of content scripts),
+// brokers the LLM call, and coordinates the content script. The side panel talks to it
+// over a long-lived Port, which both streams progress and keeps the worker alive for
+// the duration of a request.
+
+import { loadApiKey, loadSettings } from "../shared/settings";
+import { buildSystemPrompt, buildUserPrompt } from "../shared/prompt";
+import { generateCompletion } from "../shared/llm/gateway";
+import { parsePlan } from "../shared/plan";
+import type { PanelToSw, SwToPanel, ExtractResult, ApplyResult } from "../shared/types";
+
+// Open the side panel when the toolbar icon is clicked.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+});
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "augment") return;
+  port.onMessage.addListener((msg: PanelToSw) => {
+    if (msg?.type === "RUN_AUGMENT") {
+      runAugment(port, msg.prompt).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    } else if (msg?.type === "RESET") {
+      resetPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    }
+  });
+});
+
+async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<void> {
+  if (!prompt.trim()) {
+    post(port, { type: "ERROR", message: "Please enter a prompt." });
+    return;
+  }
+
+  const tab = await getActiveTab();
+  if (!tab?.id) {
+    post(port, { type: "ERROR", message: "No active tab found." });
+    return;
+  }
+  if (isRestricted(tab.url)) {
+    post(port, { type: "ERROR", message: "Augment can't run on this browser page. Open a normal website and try again." });
+    return;
+  }
+
+  const apiKey = await loadApiKey();
+  if (!apiKey) {
+    post(port, { type: "ERROR", message: "No API key set. Open Settings (gear icon) and add your key." });
+    return;
+  }
+  const settings = await loadSettings();
+
+  post(port, { type: "STATUS", message: "Reading the page…" });
+  await ensureContentScript(tab.id);
+  const extract = (await sendToTab(tab.id, { type: "EXTRACT_DOM" })) as ExtractResult | undefined;
+  if (!extract?.ok) {
+    post(port, { type: "ERROR", message: "Could not read this page. Try reloading it." });
+    return;
+  }
+
+  post(port, { type: "STATUS", message: `Asking ${settings.model}…` });
+  const system = buildSystemPrompt();
+  const user = buildUserPrompt({
+    title: extract.title || tab.title || "",
+    url: extract.url || tab.url || "",
+    domOutline: extract.html,
+    request: prompt,
+  });
+
+  const raw = await generateCompletion(settings, apiKey, { system, user });
+  const parsed = parsePlan(raw);
+  if (!parsed.ok) {
+    post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
+    return;
+  }
+  if (parsed.plan.refused) {
+    post(port, { type: "REFUSED", reason: parsed.plan.refused.reason || "That request can't be fulfilled." });
+    return;
+  }
+
+  post(port, { type: "STATUS", message: "Applying changes…" });
+  const applied = (await sendToTab(tab.id, { type: "APPLY_PLAN", plan: parsed.plan })) as ApplyResult | undefined;
+  if (!applied?.ok) {
+    post(port, { type: "ERROR", message: "Failed to apply changes to the page." });
+    return;
+  }
+
+  post(port, {
+    type: "DONE",
+    summary: parsed.plan.summary || "Done.",
+    appliedCount: applied.appliedCount,
+    errors: applied.errors,
+  });
+}
+
+async function resetPage(port: chrome.runtime.Port): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id) {
+    post(port, { type: "ERROR", message: "No active tab found." });
+    return;
+  }
+  const res = await sendToTab(tab.id, { type: "RESET" });
+  if (res && (res as { ok: boolean }).ok) {
+    post(port, { type: "DONE", summary: "Page reset to its original state.", appliedCount: 0 });
+  } else {
+    post(port, { type: "ERROR", message: "Nothing to reset on this page." });
+  }
+}
+
+// ---- helpers ----
+
+async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+function isRestricted(url: string | undefined): boolean {
+  if (!url) return true;
+  return (
+    /^(chrome|edge|brave|about|chrome-extension|devtools|view-source|file):/i.test(url) ||
+    url.startsWith("https://chrome.google.com/webstore") ||
+    url.startsWith("https://chromewebstore.google.com")
+  );
+}
+
+async function ensureContentScript(tabId: number): Promise<void> {
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: "PING" });
+    if (res && (res as { ok: boolean }).ok) return;
+  } catch {
+    /* not present yet — inject below */
+  }
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content-script.js"] });
+}
+
+async function sendToTab(tabId: number, message: unknown): Promise<unknown> {
+  try {
+    return await chrome.tabs.sendMessage(tabId, message);
+  } catch {
+    return undefined;
+  }
+}
+
+function post(port: chrome.runtime.Port, message: SwToPanel): void {
+  try {
+    port.postMessage(message);
+  } catch {
+    /* panel closed / port disconnected */
+  }
+}
+
+function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
