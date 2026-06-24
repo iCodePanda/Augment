@@ -51,9 +51,18 @@ export function resetAll(): void {
 /** Toggle all augmentations on/off without destroying the undo stack. */
 export function toggleAugments(enabled: boolean): void {
   augmentsEnabled = enabled;
-  // Toggle injected <style> elements.
-  document.querySelectorAll<HTMLStyleElement>("[data-augment-injected]").forEach((el) => {
-    el.disabled = !enabled;
+  // Toggle injected nodes: <style> elements disable their rules; other injected
+  // elements (appendHTML badges, banners, etc.) hide/show via display.
+  document.querySelectorAll<HTMLElement>("[data-augment-injected]").forEach((el) => {
+    if (el instanceof HTMLStyleElement) {
+      el.disabled = !enabled;
+    } else if (enabled) {
+      el.style.display = el.getAttribute("data-augment-prev-display") ?? "";
+      el.removeAttribute("data-augment-prev-display");
+    } else {
+      el.setAttribute("data-augment-prev-display", el.style.display);
+      el.style.display = "none";
+    }
   });
   // Toggle inline style overrides stored on elements.
   document.querySelectorAll<HTMLElement>("[data-augment-original-style]").forEach((el) => {

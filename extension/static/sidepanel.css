@@ -78,6 +78,12 @@ body {
   display: none;
 }
 
+.settings-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 6px 0;
+}
+
 .field {
   display: flex;
   flex-direction: column;

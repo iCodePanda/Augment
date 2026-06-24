@@ -50,13 +50,22 @@ export interface CompletionRequest {
   user: string;
   /** Prior conversation turns (oldest first). */
   history?: ChatMessage[];
+  /** Enable the provider's built-in web search tool. */
+  searchEnabled?: boolean;
+}
+
+/** Result of a completion, including whether the model used web search. */
+export interface CompletionResult {
+  content: string;
+  /** True if the model performed a web search while answering. */
+  usedWebSearch: boolean;
 }
 
 export async function generateCompletion(
   settings: Settings,
   apiKey: string,
   req: CompletionRequest
-): Promise<string> {
+): Promise<CompletionResult> {
   if (settings.provider === "backboard") {
     return callBackboard(settings, apiKey, req);
   }
@@ -72,5 +81,31 @@ export async function safeResponseText(res: Response): Promise<string> {
     return text.slice(0, 500);
   } catch {
     return "";
+  }
+}
+
+/** Hard ceiling for any single LLM HTTP call. Large prompts + web search can be slow,
+ *  but we must never hang forever — abort and surface a clear, recoverable error. */
+const LLM_TIMEOUT_MS = 90_000;
+
+/** fetch() with an AbortController-based timeout. Throws a friendly error on timeout. */
+export async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = LLM_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s. The page outline may be too large — lower "Max outline chars" in Settings and try again.`
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }

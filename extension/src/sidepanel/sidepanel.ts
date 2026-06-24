@@ -4,6 +4,8 @@
 
 import {
   DEFAULT_SETTINGS,
+  MODELS,
+  providerForModel,
   loadApiKey,
   loadSettings,
   saveApiKey,
@@ -25,9 +27,7 @@ const els = {
   provider: $<HTMLSelectElement>("provider"),
   baseUrlField: $("baseurl-field"),
   baseUrl: $<HTMLInputElement>("baseUrl"),
-  llmProviderField: $("llmprovider-field"),
-  llmProvider: $<HTMLInputElement>("llmProvider"),
-  model: $<HTMLInputElement>("model"),
+  model: $<HTMLSelectElement>("model"),
   maxOutlineChars: $<HTMLInputElement>("maxOutlineChars"),
   apiKey: $<HTMLInputElement>("apiKey"),
   saveSettings: $<HTMLButtonElement>("save-settings"),
@@ -47,9 +47,9 @@ async function init(): Promise<void> {
   const [settings, apiKey] = await Promise.all([loadSettings(), loadApiKey()]);
   els.provider.value = settings.provider;
   els.baseUrl.value = settings.baseUrl;
-  els.llmProvider.value = settings.llmProvider || "openai";
+  populateModels();
   els.model.value = settings.model;
-  els.maxOutlineChars.value = String(settings.maxOutlineChars ?? 14000);
+  els.maxOutlineChars.value = String(settings.maxOutlineChars ?? 60000);
   els.apiKey.value = apiKey;
   syncProviderUi();
 
@@ -82,16 +82,29 @@ async function init(): Promise<void> {
 function syncProviderUi(): void {
   const provider = els.provider.value as Provider;
   els.baseUrlField.style.display = provider === "anthropic" ? "none" : "flex";
-  els.llmProviderField.style.display = provider === "backboard" ? "flex" : "none";
+  populateModels();
   if (provider === "backboard" && !els.baseUrl.value) {
     els.baseUrl.value = "https://app.backboard.io/api";
   }
   if (provider === "openai" && (!els.baseUrl.value || els.baseUrl.value.includes("backboard"))) {
     els.baseUrl.value = "https://api.openai.com/v1";
   }
-  if (provider === "anthropic" && els.model.value === DEFAULT_SETTINGS.model) {
-    els.model.value = "claude-3-5-sonnet-latest";
+}
+
+/** Fill the model dropdown with the models valid for the selected provider, preserving the
+ *  current selection when possible. The underlying provider is derived from the model on save. */
+function populateModels(): void {
+  const provider = els.provider.value as Provider;
+  const current = els.model.value;
+  const options = MODELS.filter((m) => provider === "backboard" || m.llmProvider === provider);
+  els.model.innerHTML = "";
+  for (const m of options) {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.label;
+    els.model.appendChild(opt);
   }
+  if (options.some((m) => m.id === current)) els.model.value = current;
 }
 
 async function onSaveSettings(): Promise<void> {
@@ -99,10 +112,13 @@ async function onSaveSettings(): Promise<void> {
     provider: els.provider.value as Provider,
     baseUrl: els.baseUrl.value.trim() || DEFAULT_SETTINGS.baseUrl,
     model: els.model.value.trim() || DEFAULT_SETTINGS.model,
-    llmProvider: els.llmProvider.value.trim() || "openai",
-    maxOutlineChars: parseInt(els.maxOutlineChars.value, 10) || 14000,
+    llmProvider: providerForModel(els.model.value),
+    maxOutlineChars: parseInt(els.maxOutlineChars.value, 10) || 60000,
   };
-  await Promise.all([saveSettings(settings), saveApiKey(els.apiKey.value.trim())]);
+  await Promise.all([
+    saveSettings(settings),
+    saveApiKey(els.apiKey.value.trim()),
+  ]);
   addLog("Settings saved.", "ok");
   els.settings.classList.add("hidden");
 }
@@ -149,12 +165,15 @@ function handleSwMessage(msg: SwToPanel, port: chrome.runtime.Port): void {
       const tokenLine = ctxLimit
         ? `Est. tokens:   ~${tokensUsed.toLocaleString()} / ${ctxLimit.toLocaleString()} (${Math.round((tokensUsed / ctxLimit) * 100)}%)`
         : `Est. tokens:   ~${tokensUsed.toLocaleString()} (context limit unknown)`;
+      const responseLine =
+        m.responseMs != null ? `\nResponse time: ${(m.responseMs / 1000).toFixed(1)}s` : "";
       els.debugContent.textContent =
         `DOM elements:  ${m.serializedElements} / ${m.totalElements} (${pct}%)\n` +
         `Outline size:  ${m.totalChars.toLocaleString()} / ${m.maxChars.toLocaleString()} chars\n` +
         `Truncated:     ${m.truncated ? "yes" : "no"}\n` +
         `${tokenLine}\n` +
-        `History turns: ${m.historyTurns ?? 0}`;
+        `History turns: ${m.historyTurns ?? 0}` +
+        responseLine;
       break;
     }
     case "DONE": {
