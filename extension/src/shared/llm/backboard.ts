@@ -1,5 +1,5 @@
 import type { Settings } from "../settings";
-import { safeResponseText, type CompletionRequest, type CompletionResult } from "./gateway";
+import { safeResponseText, fetchWithTimeout, type CompletionRequest, type CompletionResult } from "./gateway";
 
 // Backboard.io (https://docs.backboard.io). Unlike OpenAI/Anthropic this is a
 // stateful "assistants + threads" API:
@@ -44,7 +44,7 @@ export async function callBackboard(
     body.json_output = true;
   }
 
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

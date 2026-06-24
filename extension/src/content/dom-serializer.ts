@@ -34,7 +34,11 @@ const ALLOWED_ATTRS = [
 
 const MAX_CLASS_TOKENS = 6;
 const MAX_TEXT = 120;
-const MAX_DEPTH = 14;
+// Traverse deep enough to reach content buried in SPA wrapper chains (React /
+// styled-components often nest card titles 15-25 levels down). Indentation is capped
+// separately (MAX_INDENT) so the extra depth doesn't waste budget on whitespace.
+const MAX_DEPTH = 30;
+const MAX_INDENT = 12;
 
 export interface DomSerializeResult {
   html: string;
@@ -47,7 +51,7 @@ export interface DomSerializeResult {
   };
 }
 
-export function serializeDom(maxChars = 14000): DomSerializeResult {
+export function serializeDom(maxChars = 60000): DomSerializeResult {
   const out: string[] = [];
   let used = 0;
   let truncated = false;
@@ -72,11 +76,14 @@ export function serializeDom(maxChars = 14000): DomSerializeResult {
     if (isHidden(el)) return;
 
     // Assign a stable reference id on the live element so the model can target it
-    // reliably with [data-augment-id="N"] even when classes are hashed/obfuscated.
+    // reliably with [aug="N"] even when classes are hashed/obfuscated. We expose it under
+    // the same short `aug` name printed in the outline (what the model copies) and also as
+    // data-augment-id, so a selector using either alias resolves to this element.
     const id = refId++;
+    el.setAttribute("aug", String(id));
     el.setAttribute("data-augment-id", String(id));
 
-    const indent = "  ".repeat(Math.min(depth, MAX_DEPTH));
+    const indent = "  ".repeat(Math.min(depth, MAX_INDENT));
     const attrs = collectAttrs(el);
     const text = directText(el);
     const line = `${indent}<${tag} aug="${id}"${attrs}>${text ? " " + truncate(text, MAX_TEXT) : ""}\n`;

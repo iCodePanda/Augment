@@ -1,5 +1,5 @@
 import type { Settings } from "../settings";
-import { safeResponseText, type CompletionRequest, type CompletionResult } from "./gateway";
+import { safeResponseText, fetchWithTimeout, type CompletionRequest, type CompletionResult } from "./gateway";
 
 // Anthropic Messages API. We call it from the service worker via raw fetch.
 // The "anthropic-dangerous-direct-browser-access" header opts into direct
@@ -30,7 +30,7 @@ export async function callAnthropic(
     body.tools = [{ type: "web_search", name: "web_search" }];
   }
 
-  const res = await fetch(ANTHROPIC_URL, {
+  const res = await fetchWithTimeout(ANTHROPIC_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

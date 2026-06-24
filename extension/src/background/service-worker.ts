@@ -77,14 +77,19 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   });
 
   const history = tabHistory.get(tab.id!) ?? [];
-  const completion = await generateCompletion(settings, apiKey, { system, user, history, searchEnabled: searchSupported });
+  // Keep the MV3 worker alive across the (possibly slow) LLM + web-search call so it isn't
+  // terminated mid-request, which would silently strand the panel on "Asking…" forever.
+  const stopKeepAlive = startKeepAlive();
+  let completion;
+  const llmStart = Date.now();
+  try {
+    completion = await generateCompletion(settings, apiKey, { system, user, history, searchEnabled: searchSupported });
+  } finally {
+    stopKeepAlive();
+  }
+  const responseMs = Date.now() - llmStart;
   const raw = completion.content;
   console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
-
-  // Let the user know if the model searched the web for data.
-  if (completion.usedWebSearch) {
-    post(port, { type: "STATUS", message: "🔍 Searched the web for data…" });
-  }
 
   // Estimate tokens (~4 chars per token) and send updated meta.
   if (extract.meta) {
@@ -93,6 +98,7 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     extract.meta.estimatedTokens = Math.ceil(totalPromptChars / 4);
     extract.meta.historyTurns = Math.floor(history.length / 2);
     extract.meta.contextLimit = getModelContextLimit(settings.model);
+    extract.meta.responseMs = responseMs;
     post(port, { type: "META", meta: extract.meta });
   }
 
@@ -100,6 +106,13 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   if (!parsed.ok) {
     post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
     return;
+  }
+
+  // Let the user know if the model searched the web for data. We trust the provider's own
+  // signal (OpenAI/Anthropic expose it) and fall back to the model's self-report in the plan
+  // (the only reliable signal for Backboard, whose response has no web-search field).
+  if (completion.usedWebSearch || parsed.plan.searched) {
+    post(port, { type: "STATUS", message: "🔍 Searched the web for data…" });
   }
 
   // Record this turn in conversation history.
@@ -210,4 +223,15 @@ function post(port: chrome.runtime.Port, message: SwToPanel): void {
 
 function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+/** Keep the MV3 service worker alive during a long-running call. Chrome terminates idle
+ *  workers after ~30s, and a non-streaming LLM/web-search fetch sends no bytes while it
+ *  waits — so the worker can be killed mid-request, stranding the panel. Pinging a trivial
+ *  extension API every 20s resets the idle timer. Returns a function that stops the pings. */
+function startKeepAlive(): () => void {
+  const timer = setInterval(() => {
+    chrome.runtime.getPlatformInfo().catch(() => {});
+  }, 20_000);
+  return () => clearInterval(timer);
 }

@@ -1,5 +1,5 @@
 import type { Settings } from "../settings";
-import { safeResponseText, type CompletionRequest, type CompletionResult } from "./gateway";
+import { safeResponseText, fetchWithTimeout, type CompletionRequest, type CompletionResult } from "./gateway";
 
 // OpenAI-compatible Chat Completions. Works with OpenAI and any compatible endpoint
 // (Azure OpenAI via a compatible gateway, OpenRouter, local servers) by changing baseUrl.
@@ -51,7 +51,7 @@ export async function callOpenAICompatible(
     ? `${url}?api-version=2025-04-01-preview`
     : url;
 
-  const res = await fetch(fetchUrl, {
+  const res = await fetchWithTimeout(fetchUrl, {
     method: "POST",
     headers,
     body: JSON.stringify(body),

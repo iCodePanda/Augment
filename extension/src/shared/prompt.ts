@@ -35,11 +35,11 @@ info), you MUST actually USE web search to fetch accurate, current values — th
   font-size (>=13px). It should stand out as an obvious addition, not blend into the edge.
 - PLACE THE BADGE INSIDE THE CARD as an overlay so it does not push layout or fall below
   the card. For EACH item do BOTH of these ops, targeting the item's container by its
-  reliable [data-augment-id="N"] selector:
+  reliable [aug="N"] selector:
     1. setStyle to make the card a positioning context:
-       {"op":"setStyle","selector":"[data-augment-id=\\"42\\"]","styles":{"position":"relative"},"all":false}
+       {"op":"setStyle","selector":"[aug=\\"42\\"]","styles":{"position":"relative"},"all":false}
     2. appendHTML an absolutely-positioned badge into that same card:
-       {"op":"appendHTML","selector":"[data-augment-id=\\"42\\"]","position":"append",
+       {"op":"appendHTML","selector":"[aug=\\"42\\"]","position":"append",
         "html":"<div style=\\"position:absolute;bottom:8px;right:8px;z-index:2147483646;padding:6px 10px;
         background:#1f6feb;color:#fff;border-radius:6px;font:600 13px system-ui;
         box-shadow:0 1px 4px rgba(0,0,0,.3)\\">25 MPG city / 32 hwy</div>"}
@@ -49,6 +49,9 @@ info), you MUST actually USE web search to fetch accurate, current values — th
 - Do NOT refuse or return a plain answer for well-known products/vehicles. If one item's exact
   value is genuinely unavailable after searching, still inject badges for the items you DO have
   and use your best estimate (prefix with ~) for the rest, rather than giving up entirely.
+- REPORTING: In your JSON output, set "searched": true if you invoked the web-search tool this
+  turn (even once); set it to false if you answered purely from your own knowledge. Be honest —
+  this drives a "searched the web" indicator shown to the user.
 `
     : "";
 
@@ -68,7 +71,8 @@ Schema:
   "summary": "<one short sentence describing the change>",
   "ops": [ <zero or more operation objects> ],
   "refused": { "reason": "<why>" },  // include ONLY when you must decline; then ops must be []
-  "answer": "<text>"                  // include when the user asks a question about the page; ops must be []
+  "answer": "<text>",                 // include when the user asks a question about the page; ops must be []
+  "searched": false                   // set to true ONLY if you actually invoked the web-search tool this turn
 }
 
 # Operations (the ONLY allowed ops)
@@ -87,10 +91,11 @@ setText. appendHTML targets the FIRST match only.
 
 # How to choose selectors
 - Every element in the DOM OUTLINE has an aug="N" attribute. The MOST RELIABLE selector is
-  [data-augment-id="N"] — it ALWAYS matches exactly that one element. PREFER IT, especially
-  on sites with hashed/obfuscated class names (e.g., styled-components like "sc-b326b7d1-0").
+  [aug="N"] (using that EXACT number) — it ALWAYS matches exactly that one element. PREFER IT,
+  especially on sites with hashed/obfuscated class names (e.g., styled-components like
+  "sc-b326b7d1-0"). Copy the number straight from the outline; do NOT invent ids.
 - To target several items (cards, rows, listings), emit one op per item, each using that
-  item's own [data-augment-id="N"] selector. Do NOT rely on :nth-child or :nth-of-type with
+  item's own [aug="N"] selector. Do NOT rely on :nth-child or :nth-of-type with
   hashed classes — they are unreliable.
 - Use other selectors (#id, .class, tag, attribute) ONLY when you can justify them from the
   outline. Never invent ids/classes that aren't in the outline.

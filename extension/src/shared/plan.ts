@@ -87,6 +87,8 @@ export interface AugmentationPlan {
   refused?: { reason: string };
   /** Present when the user asks a question about the page (e.g. summarize). */
   answer?: string;
+  /** True when the model reports it used the web-search tool to fetch external data this turn. */
+  searched?: boolean;
 }
 
 export const OP_NAMES = [
@@ -171,7 +173,8 @@ export function validatePlan(value: unknown): ValidationResult {
   }
 
   const answer = typeof value.answer === "string" ? value.answer : undefined;
-  return { ok: true, plan: { version: 1, summary: value.summary, ops: value.ops as Op[], ...(answer ? { answer } : {}) } };
+  const searched = value.searched === true;
+  return { ok: true, plan: { version: 1, summary: value.summary, ops: value.ops as Op[], ...(answer ? { answer } : {}), ...(searched ? { searched } : {}) } };
 }
 
 /** Extract a JSON object from a possibly-noisy model response, then validate it. */

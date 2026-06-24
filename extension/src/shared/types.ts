@@ -40,6 +40,8 @@ export interface DomMeta {
   historyTurns?: number;
   /** Model context window limit in tokens (if known). */
   contextLimit?: number;
+  /** Wall-clock time the model took to respond, in milliseconds. */
+  responseMs?: number;
 }
 
 export interface ExtractResult {

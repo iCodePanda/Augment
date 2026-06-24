@@ -23,8 +23,35 @@ export const DEFAULT_SETTINGS: Settings = {
   baseUrl: "https://app.backboard.io/api",
   model: "claude-opus-4-8",
   llmProvider: "anthropic",
-  maxOutlineChars: 14000,
+  maxOutlineChars: 60000,
 };
+
+/** A selectable model. `llmProvider` is the underlying family Backboard routes to; it is
+ *  derived automatically from the chosen model so users never set it by hand. */
+export interface ModelOption {
+  id: string;
+  label: string;
+  llmProvider: string;
+}
+
+/** Curated models shown in the Settings dropdown (ids must be valid provider model names). */
+export const MODELS: ModelOption[] = [
+  { id: "claude-opus-4-8", label: "Claude Opus 4.8 (most capable)", llmProvider: "anthropic" },
+  { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", llmProvider: "anthropic" },
+  { id: "claude-sonnet-4-5-20250929", label: "Claude Sonnet 4.5", llmProvider: "anthropic" },
+  { id: "claude-3-5-sonnet-latest", label: "Claude 3.5 Sonnet", llmProvider: "anthropic" },
+  { id: "claude-haiku-4-5-20251001", label: "Claude Haiku 4.5 (fast)", llmProvider: "anthropic" },
+  { id: "claude-3-5-haiku-latest", label: "Claude 3.5 Haiku (fast)", llmProvider: "anthropic" },
+  { id: "gpt-4o", label: "GPT-4o", llmProvider: "openai" },
+  { id: "gpt-4o-mini", label: "GPT-4o mini (fast)", llmProvider: "openai" },
+  { id: "o3", label: "o3 (reasoning)", llmProvider: "openai" },
+  { id: "o4-mini", label: "o4-mini (fast reasoning)", llmProvider: "openai" },
+];
+
+/** The underlying provider Backboard should route a model to (auto-derived from the model). */
+export function providerForModel(model: string): string {
+  return MODELS.find((m) => m.id === model)?.llmProvider ?? DEFAULT_SETTINGS.llmProvider ?? "openai";
+}
 
 // Build-time NON-SECRET defaults injected from the repo-root .env (see build.mjs).
 // The API key is never injected — it lives only in .env and is entered via the UI.
