@@ -58,8 +58,9 @@ Key rules for dark themes:
 - Override common background holders: div, section, article, aside, nav, header, footer, main, table, tr, td, th
 - Style links, inputs, buttons, and code blocks separately
 - Do NOT apply filter:invert or hue-rotate on images/video — leave them as-is
+- Preserve form control visibility: use accent-color for radio buttons and checkboxes so they remain visible
 Example:
-  {"op":"insertCSS","css":"html,body,*{background-color:#1a1a2e!important;color:#e0e0e0!important}a,a *{color:#6ea8fe!important}input,select,textarea,button{background-color:#2a2a3e!important;color:#e0e0e0!important;border-color:#555!important}table,th,td,tr{background-color:#1a1a2e!important;border-color:#444!important}code,pre{background-color:#2a2a3e!important;color:#e0e0e0!important}::placeholder{color:#888!important}"}
+  {"op":"insertCSS","css":"html,body,*:not(img):not(video):not(picture):not(svg){background-color:#1a1a2e!important;color:#e0e0e0!important}a,a *{color:#6ea8fe!important}input[type=radio],input[type=checkbox]{accent-color:#6ea8fe!important;filter:none!important}input,select,textarea,button{background-color:#2a2a3e!important;color:#e0e0e0!important;border-color:#555!important}table,th,td,tr{background-color:#1a1a2e!important;border-color:#444!important}code,pre{background-color:#2a2a3e!important;color:#e0e0e0!important}::placeholder{color:#888!important}"}
 
 # Answering questions about the page
 When the user asks a question rather than requesting a change — e.g. "summarize this page",
