@@ -11,12 +11,25 @@ const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 export async function callAnthropic(
   settings: Settings,
   apiKey: string,
-  { system, user, history }: CompletionRequest
+  { system, user, history, searchEnabled }: CompletionRequest
 ): Promise<string> {
   const messages = [
     ...(history ?? []).map((m) => ({ role: m.role, content: m.content })),
     { role: "user" as const, content: user },
   ];
+
+  const body: Record<string, unknown> = {
+    model: settings.model,
+    max_tokens: 4096,
+    temperature: 0.2,
+    system,
+    messages,
+  };
+
+  if (searchEnabled) {
+    body.tools = [{ type: "web_search", name: "web_search" }];
+  }
+
   const res = await fetch(ANTHROPIC_URL, {
     method: "POST",
     headers: {
@@ -25,13 +38,7 @@ export async function callAnthropic(
       "anthropic-version": "2023-06-01",
       "anthropic-dangerous-direct-browser-access": "true",
     },
-    body: JSON.stringify({
-      model: settings.model,
-      max_tokens: 2048,
-      temperature: 0.2,
-      system,
-      messages,
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
@@ -41,7 +48,11 @@ export async function callAnthropic(
   const data = (await res.json()) as {
     content?: Array<{ type: string; text?: string }>;
   };
-  const text = data.content?.find((b) => b.type === "text")?.text;
+  // Extract text blocks (skip tool_use/web_search result blocks)
+  const text = data.content
+    ?.filter((b) => b.type === "text")
+    .map((b) => b.text ?? "")
+    .join("");
   if (!text) throw new Error("Anthropic response contained no text content.");
   return text;
 }

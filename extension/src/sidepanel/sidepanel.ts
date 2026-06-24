@@ -102,7 +102,10 @@ async function onSaveSettings(): Promise<void> {
     llmProvider: els.llmProvider.value.trim() || "openai",
     maxOutlineChars: parseInt(els.maxOutlineChars.value, 10) || 14000,
   };
-  await Promise.all([saveSettings(settings), saveApiKey(els.apiKey.value.trim())]);
+  await Promise.all([
+    saveSettings(settings),
+    saveApiKey(els.apiKey.value.trim()),
+  ]);
   addLog("Settings saved.", "ok");
   els.settings.classList.add("hidden");
 }

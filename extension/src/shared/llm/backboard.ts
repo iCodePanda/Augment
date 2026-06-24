@@ -5,7 +5,7 @@ import { safeResponseText, type CompletionRequest } from "./gateway";
 // stateful "assistants + threads" API:
 //   POST {baseUrl}/threads/messages
 //   header: X-API-Key: <key>
-//   body:   { content, llm_provider, model_name, stream:false }
+//   body:   { content, llm_provider, model_name, stream:false, web_search, json_output }
 //   resp:   { content, thread_id, assistant_id }
 //
 // Notes:
@@ -13,12 +13,14 @@ import { safeResponseText, type CompletionRequest } from "./gateway";
 //   prepend our instructions to the message content.
 // - We deliberately omit thread_id so every augment request gets a fresh thread
 //   (no memory carryover between unrelated page edits).
+// - web_search: "Auto" lets the model decide when to search the web for data.
+//   json_output is disabled when web_search is active (Backboard limitation).
 // - Called from the service worker; host_permissions let it bypass page CORS.
 
 export async function callBackboard(
   settings: Settings,
   apiKey: string,
-  { system, user, history }: CompletionRequest
+  { system, user, history, searchEnabled }: CompletionRequest
 ): Promise<string> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/threads/messages";
   const historyBlock = (history ?? [])
@@ -28,18 +30,27 @@ export async function callBackboard(
     ? `${system}\n\n---\n\nPrevious conversation:\n${historyBlock}\n\n---\n\n${user}`
     : `${system}\n\n---\n\n${user}`;
 
+  const body: Record<string, unknown> = {
+    content,
+    llm_provider: settings.llmProvider || "openai",
+    model_name: settings.model,
+    stream: false,
+  };
+
+  if (searchEnabled) {
+    body.web_search = "Auto";
+    // json_output is ignored when web_search is active per Backboard docs
+  } else {
+    body.json_output = true;
+  }
+
   const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-API-Key": apiKey,
     },
-    body: JSON.stringify({
-      content,
-      llm_provider: settings.llmProvider || "openai",
-      model_name: settings.model,
-      stream: false,
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {

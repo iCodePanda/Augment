@@ -8,7 +8,7 @@ import { safeResponseText, type CompletionRequest } from "./gateway";
 export async function callOpenAICompatible(
   settings: Settings,
   apiKey: string,
-  { system, user, history }: CompletionRequest
+  { system, user, history, searchEnabled }: CompletionRequest
 ): Promise<string> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
 
@@ -18,19 +18,43 @@ export async function callOpenAICompatible(
     { role: "user", content: user },
   ];
 
-  const res = await fetch(url, {
+  const body: Record<string, unknown> = {
+    model: settings.model,
+    temperature: 0.2,
+    response_format: { type: "json_object" },
+    messages,
+  };
+
+  // Azure OpenAI uses api-key header; standard OpenAI uses Bearer token.
+  const isAzure = settings.baseUrl.includes(".openai.azure.com");
+
+  // Azure-hosted Claude models don't support response_format or web_search tools.
+  const isAzureClaude = isAzure && settings.model.startsWith("claude");
+  if (isAzureClaude) {
+    delete body.response_format;
+  }
+
+  if (searchEnabled && !isAzureClaude) {
+    body.tools = [{ type: "web_search_preview" }];
+  }
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (isAzure) {
+    headers["api-key"] = apiKey;
+  } else {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  }
+
+  // Azure OpenAI requires api-version query param.
+  const fetchUrl = isAzure && !url.includes("api-version")
+    ? `${url}?api-version=2025-04-01-preview`
+    : url;
+
+  const res = await fetch(fetchUrl, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: settings.model,
-      temperature: 0.2,
-      // Ask for a JSON object. Our prompts always mention JSON, which this mode requires.
-      response_format: { type: "json_object" },
-      messages,
-    }),
+    headers,
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {

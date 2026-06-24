@@ -67,7 +67,8 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   console.log("[Augment] DOM outline sent to LLM:\n", extract.html);
 
   post(port, { type: "STATUS", message: `Asking ${settings.model}…` });
-  const system = buildSystemPrompt();
+  const searchSupported = settings.provider === "openai" || settings.provider === "anthropic" || settings.provider === "backboard";
+  const system = buildSystemPrompt(searchSupported);
   const user = buildUserPrompt({
     title: extract.title || tab.title || "",
     url: extract.url || tab.url || "",
@@ -76,7 +77,7 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   });
 
   const history = tabHistory.get(tab.id!) ?? [];
-  const raw = await generateCompletion(settings, apiKey, { system, user, history });
+  const raw = await generateCompletion(settings, apiKey, { system, user, history, searchEnabled: searchSupported });
   console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
 
   // Estimate tokens (~4 chars per token) and send updated meta.

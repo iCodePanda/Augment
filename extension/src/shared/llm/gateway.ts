@@ -42,6 +42,8 @@ export interface CompletionRequest {
   user: string;
   /** Prior conversation turns (oldest first). */
   history?: ChatMessage[];
+  /** Enable the provider's built-in web search tool. */
+  searchEnabled?: boolean;
 }
 
 export async function generateCompletion(

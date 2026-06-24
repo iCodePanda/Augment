@@ -52,6 +52,7 @@ export function serializeDom(maxChars = 14000): DomSerializeResult {
   let used = 0;
   let truncated = false;
   let serializedElements = 0;
+  let refId = 0;
 
   const push = (s: string): boolean => {
     if (used + s.length > maxChars) {
@@ -67,12 +68,18 @@ export function serializeDom(maxChars = 14000): DomSerializeResult {
     if (truncated) return;
     const tag = el.tagName.toLowerCase();
     if (SKIP_TAGS.has(tag)) return;
+    if (el.hasAttribute("data-augment-injected")) return; // skip our own injected UI
     if (isHidden(el)) return;
+
+    // Assign a stable reference id on the live element so the model can target it
+    // reliably with [data-augment-id="N"] even when classes are hashed/obfuscated.
+    const id = refId++;
+    el.setAttribute("data-augment-id", String(id));
 
     const indent = "  ".repeat(Math.min(depth, MAX_DEPTH));
     const attrs = collectAttrs(el);
     const text = directText(el);
-    const line = `${indent}<${tag}${attrs}>${text ? " " + truncate(text, MAX_TEXT) : ""}\n`;
+    const line = `${indent}<${tag} aug="${id}"${attrs}>${text ? " " + truncate(text, MAX_TEXT) : ""}\n`;
     if (!push(line)) return;
     serializedElements++;
 
