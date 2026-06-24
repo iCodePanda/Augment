@@ -28,13 +28,15 @@ const els = {
   llmProviderField: $("llmprovider-field"),
   llmProvider: $<HTMLInputElement>("llmProvider"),
   model: $<HTMLInputElement>("model"),
+  maxOutlineChars: $<HTMLInputElement>("maxOutlineChars"),
   apiKey: $<HTMLInputElement>("apiKey"),
   saveSettings: $<HTMLButtonElement>("save-settings"),
   examples: $("examples"),
   prompt: $<HTMLTextAreaElement>("prompt"),
   run: $<HTMLButtonElement>("run"),
-  reset: $<HTMLButtonElement>("reset"),
+  toggle: $<HTMLInputElement>("toggle"),
   log: $("log"),
+  debugContent: $("debug-content"),
 };
 
 let busy = false;
@@ -47,6 +49,7 @@ async function init(): Promise<void> {
   els.baseUrl.value = settings.baseUrl;
   els.llmProvider.value = settings.llmProvider || "openai";
   els.model.value = settings.model;
+  els.maxOutlineChars.value = String(settings.maxOutlineChars ?? 14000);
   els.apiKey.value = apiKey;
   syncProviderUi();
 
@@ -59,9 +62,12 @@ async function init(): Promise<void> {
   els.provider.addEventListener("change", syncProviderUi);
   els.saveSettings.addEventListener("click", onSaveSettings);
   els.run.addEventListener("click", onRun);
-  els.reset.addEventListener("click", onReset);
+  els.toggle.addEventListener("change", onToggle);
   els.prompt.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") onRun();
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      onRun();
+    }
   });
   els.examples.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
@@ -94,6 +100,7 @@ async function onSaveSettings(): Promise<void> {
     baseUrl: els.baseUrl.value.trim() || DEFAULT_SETTINGS.baseUrl,
     model: els.model.value.trim() || DEFAULT_SETTINGS.model,
     llmProvider: els.llmProvider.value.trim() || "openai",
+    maxOutlineChars: parseInt(els.maxOutlineChars.value, 10) || 14000,
   };
   await Promise.all([saveSettings(settings), saveApiKey(els.apiKey.value.trim())]);
   addLog("Settings saved.", "ok");
@@ -108,15 +115,18 @@ function onRun(): void {
     return;
   }
   setBusy(true);
-  clearLog();
   addLog(`You: ${prompt}`, "status");
   send({ type: "RUN_AUGMENT", prompt });
 }
 
-function onReset(): void {
-  if (busy) return;
-  setBusy(true);
-  send({ type: "RESET" });
+function onToggle(): void {
+  const enabled = els.toggle.checked;
+  const toggleText = els.toggle.parentElement?.querySelector(".toggle-text");
+  if (toggleText) toggleText.textContent = enabled ? "On" : "Off";
+  // Send toggle directly — no port needed, fire-and-forget via a short-lived port.
+  const port = chrome.runtime.connect({ name: "augment" });
+  port.postMessage({ type: "TOGGLE", enabled });
+  port.disconnect();
 }
 
 function send(message: { type: "RUN_AUGMENT"; prompt: string } | { type: "RESET" }): void {
@@ -131,6 +141,22 @@ function handleSwMessage(msg: SwToPanel, port: chrome.runtime.Port): void {
     case "STATUS":
       addLog(msg.message, "status");
       break;
+    case "META": {
+      const m = msg.meta;
+      const pct = m.totalElements > 0 ? Math.round((m.serializedElements / m.totalElements) * 100) : 0;
+      const tokensUsed = m.estimatedTokens ?? 0;
+      const ctxLimit = m.contextLimit;
+      const tokenLine = ctxLimit
+        ? `Est. tokens:   ~${tokensUsed.toLocaleString()} / ${ctxLimit.toLocaleString()} (${Math.round((tokensUsed / ctxLimit) * 100)}%)`
+        : `Est. tokens:   ~${tokensUsed.toLocaleString()} (context limit unknown)`;
+      els.debugContent.textContent =
+        `DOM elements:  ${m.serializedElements} / ${m.totalElements} (${pct}%)\n` +
+        `Outline size:  ${m.totalChars.toLocaleString()} / ${m.maxChars.toLocaleString()} chars\n` +
+        `Truncated:     ${m.truncated ? "yes" : "no"}\n` +
+        `${tokenLine}\n` +
+        `History turns: ${m.historyTurns ?? 0}`;
+      break;
+    }
     case "DONE": {
       const detail = msg.appliedCount > 0 ? ` (${msg.appliedCount} change${msg.appliedCount === 1 ? "" : "s"})` : "";
       addLog(`✓ ${msg.summary}${detail}`, "ok");
@@ -140,6 +166,11 @@ function handleSwMessage(msg: SwToPanel, port: chrome.runtime.Port): void {
       finish(port);
       break;
     }
+    case "ANSWER":
+      addLog(`${msg.summary}`, "status");
+      addLog(msg.answer, "ok");
+      finish(port);
+      break;
     case "REFUSED":
       addLog(`✗ ${msg.reason}`, "refused");
       finish(port);
@@ -159,7 +190,6 @@ function finish(port: chrome.runtime.Port): void {
 function setBusy(value: boolean): void {
   busy = value;
   els.run.disabled = value;
-  els.reset.disabled = value;
   els.run.textContent = value ? "Working…" : "Augment page";
 }
 

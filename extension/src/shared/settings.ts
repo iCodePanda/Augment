@@ -14,6 +14,8 @@ export interface Settings {
   model: string;
   /** Backboard only: the underlying provider it routes to (e.g. "openai", "anthropic", "openrouter"). */
   llmProvider?: string;
+  /** Max characters for the DOM outline sent to the LLM. Default 14000. */
+  maxOutlineChars?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -21,6 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   baseUrl: "https://app.backboard.io/api",
   model: "gpt-4o",
   llmProvider: "openai",
+  maxOutlineChars: 14000,
 };
 
 // Build-time NON-SECRET defaults injected from the repo-root .env (see build.mjs).

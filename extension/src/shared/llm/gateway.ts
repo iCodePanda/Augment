@@ -7,9 +7,41 @@ import { callAnthropic } from "./anthropic";
 // architecture doc). Swapping providers — or routing through a backend later — only
 // touches this file.
 
+// Known context window sizes (in tokens) for common models.
+const MODEL_CONTEXT: Record<string, number> = {
+  "gpt-4o": 128_000,
+  "gpt-4o-mini": 128_000,
+  "gpt-4-turbo": 128_000,
+  "gpt-4": 8_192,
+  "gpt-3.5-turbo": 16_385,
+  "o1": 200_000,
+  "o1-mini": 128_000,
+  "o3": 200_000,
+  "o3-mini": 200_000,
+  "o4-mini": 200_000,
+  "claude-3-5-sonnet-latest": 200_000,
+  "claude-3-5-sonnet-20241022": 200_000,
+  "claude-sonnet-4-20250514": 200_000,
+  "claude-3-5-haiku-latest": 200_000,
+  "claude-3-opus-latest": 200_000,
+  "claude-opus-4-20250514": 200_000,
+};
+
+/** Return the known context window size for a model, or undefined if unknown. */
+export function getModelContextLimit(model: string): number | undefined {
+  return MODEL_CONTEXT[model] ?? MODEL_CONTEXT[model.replace(/-\d{8}$/, "-latest")];
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface CompletionRequest {
   system: string;
   user: string;
+  /** Prior conversation turns (oldest first). */
+  history?: ChatMessage[];
 }
 
 export async function generateCompletion(

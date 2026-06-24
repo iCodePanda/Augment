@@ -11,8 +11,12 @@ const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 export async function callAnthropic(
   settings: Settings,
   apiKey: string,
-  { system, user }: CompletionRequest
+  { system, user, history }: CompletionRequest
 ): Promise<string> {
+  const messages = [
+    ...(history ?? []).map((m) => ({ role: m.role, content: m.content })),
+    { role: "user" as const, content: user },
+  ];
   const res = await fetch(ANTHROPIC_URL, {
     method: "POST",
     headers: {
@@ -26,7 +30,7 @@ export async function callAnthropic(
       max_tokens: 2048,
       temperature: 0.2,
       system,
-      messages: [{ role: "user", content: user }],
+      messages,
     }),
   });
 

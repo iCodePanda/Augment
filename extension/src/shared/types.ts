@@ -4,11 +4,14 @@ import type { AugmentationPlan } from "./plan";
 
 export type PanelToSw =
   | { type: "RUN_AUGMENT"; prompt: string }
+  | { type: "TOGGLE"; enabled: boolean }
   | { type: "RESET" };
 
 export type SwToPanel =
   | { type: "STATUS"; message: string }
   | { type: "DONE"; summary: string; appliedCount: number; errors?: string[] }
+  | { type: "ANSWER"; summary: string; answer: string }
+  | { type: "META"; meta: DomMeta }
   | { type: "REFUSED"; reason: string }
   | { type: "ERROR"; message: string };
 
@@ -16,12 +19,27 @@ export type SwToPanel =
 
 export type SwToContent =
   | { type: "PING" }
-  | { type: "EXTRACT_DOM" }
+  | { type: "EXTRACT_DOM"; maxChars?: number }
   | { type: "APPLY_PLAN"; plan: AugmentationPlan }
+  | { type: "TOGGLE"; enabled: boolean }
   | { type: "RESET" };
 
 export interface PingResult {
   ok: true;
+}
+
+export interface DomMeta {
+  totalElements: number;
+  serializedElements: number;
+  totalChars: number;
+  maxChars: number;
+  truncated: boolean;
+  /** Estimated tokens sent to the model (system + history + user prompt). */
+  estimatedTokens?: number;
+  /** Number of conversation history turns included. */
+  historyTurns?: number;
+  /** Model context window limit in tokens (if known). */
+  contextLimit?: number;
 }
 
 export interface ExtractResult {
@@ -29,6 +47,7 @@ export interface ExtractResult {
   html: string;
   title: string;
   url: string;
+  meta?: DomMeta;
 }
 
 export interface ApplyResult {

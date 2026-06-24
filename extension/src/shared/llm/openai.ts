@@ -8,9 +8,15 @@ import { safeResponseText, type CompletionRequest } from "./gateway";
 export async function callOpenAICompatible(
   settings: Settings,
   apiKey: string,
-  { system, user }: CompletionRequest
+  { system, user, history }: CompletionRequest
 ): Promise<string> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+
+  const messages: Array<{ role: string; content: string }> = [
+    { role: "system", content: system },
+    ...(history ?? []).map((m) => ({ role: m.role, content: m.content })),
+    { role: "user", content: user },
+  ];
 
   const res = await fetch(url, {
     method: "POST",
@@ -23,10 +29,7 @@ export async function callOpenAICompatible(
       temperature: 0.2,
       // Ask for a JSON object. Our prompts always mention JSON, which this mode requires.
       response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
+      messages,
     }),
   });
 

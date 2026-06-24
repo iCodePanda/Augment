@@ -6,8 +6,14 @@
 import { loadApiKey, loadSettings } from "../shared/settings";
 import { buildSystemPrompt, buildUserPrompt } from "../shared/prompt";
 import { generateCompletion } from "../shared/llm/gateway";
+import { getModelContextLimit } from "../shared/llm/gateway";
+import type { ChatMessage } from "../shared/llm/gateway";
 import { parsePlan } from "../shared/plan";
 import type { PanelToSw, SwToPanel, ExtractResult, ApplyResult } from "../shared/types";
+
+// Per-tab conversation history (cleared on reset, tab close, or navigation).
+const tabHistory = new Map<number, ChatMessage[]>();
+const MAX_HISTORY_TURNS = 10; // keep last N user+assistant pairs
 
 // Open the side panel when the toolbar icon is clicked.
 chrome.runtime.onInstalled.addListener(() => {
@@ -20,6 +26,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((msg: PanelToSw) => {
     if (msg?.type === "RUN_AUGMENT") {
       runAugment(port, msg.prompt).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    } else if (msg?.type === "TOGGLE") {
+      togglePage(msg.enabled).catch(() => {});
     } else if (msg?.type === "RESET") {
       resetPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
     }
@@ -51,11 +59,12 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
 
   post(port, { type: "STATUS", message: "Reading the page…" });
   await ensureContentScript(tab.id);
-  const extract = (await sendToTab(tab.id, { type: "EXTRACT_DOM" })) as ExtractResult | undefined;
+  const extract = (await sendToTab(tab.id, { type: "EXTRACT_DOM", maxChars: settings.maxOutlineChars })) as ExtractResult | undefined;
   if (!extract?.ok) {
     post(port, { type: "ERROR", message: "Could not read this page. Try reloading it." });
     return;
   }
+  console.log("[Augment] DOM outline sent to LLM:\n", extract.html);
 
   post(port, { type: "STATUS", message: `Asking ${settings.model}…` });
   const system = buildSystemPrompt();
@@ -66,14 +75,45 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     request: prompt,
   });
 
-  const raw = await generateCompletion(settings, apiKey, { system, user });
+  const history = tabHistory.get(tab.id!) ?? [];
+  const raw = await generateCompletion(settings, apiKey, { system, user, history });
+  console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
+
+  // Estimate tokens (~4 chars per token) and send updated meta.
+  if (extract.meta) {
+    const historyChars = history.reduce((sum, m) => sum + m.content.length, 0);
+    const totalPromptChars = system.length + user.length + historyChars;
+    extract.meta.estimatedTokens = Math.ceil(totalPromptChars / 4);
+    extract.meta.historyTurns = Math.floor(history.length / 2);
+    extract.meta.contextLimit = getModelContextLimit(settings.model);
+    post(port, { type: "META", meta: extract.meta });
+  }
+
   const parsed = parsePlan(raw);
   if (!parsed.ok) {
     post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
     return;
   }
+
+  // Record this turn in conversation history.
+  const hist = tabHistory.get(tab.id!) ?? [];
+  hist.push({ role: "user", content: prompt });
+  hist.push({ role: "assistant", content: raw });
+  // Trim to keep only the last N pairs.
+  while (hist.length > MAX_HISTORY_TURNS * 2) { hist.shift(); hist.shift(); }
+  tabHistory.set(tab.id!, hist);
+
+  if (parsed.plan.answer) {
+    post(port, { type: "ANSWER", summary: parsed.plan.summary || "Answer", answer: parsed.plan.answer });
+    return;
+  }
   if (parsed.plan.refused) {
     post(port, { type: "REFUSED", reason: parsed.plan.refused.reason || "That request can't be fulfilled." });
+    return;
+  }
+  // If the model returned zero ops and a non-trivial summary, treat it as an answer.
+  if (parsed.plan.ops.length === 0 && !parsed.plan.refused) {
+    post(port, { type: "ANSWER", summary: "Answer", answer: parsed.plan.summary || "No changes needed." });
     return;
   }
 
@@ -100,13 +140,26 @@ async function resetPage(port: chrome.runtime.Port): Promise<void> {
   }
   const res = await sendToTab(tab.id, { type: "RESET" });
   if (res && (res as { ok: boolean }).ok) {
+    tabHistory.delete(tab.id!);
     post(port, { type: "DONE", summary: "Page reset to its original state.", appliedCount: 0 });
   } else {
     post(port, { type: "ERROR", message: "Nothing to reset on this page." });
   }
 }
 
+async function togglePage(enabled: boolean): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id) return;
+  await sendToTab(tab.id, { type: "TOGGLE", enabled });
+}
+
 // ---- helpers ----
+
+// Clear conversation history when a tab is closed or navigates to a new page.
+chrome.tabs.onRemoved.addListener((tabId) => tabHistory.delete(tabId));
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url) tabHistory.delete(tabId);
+});
 
 async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

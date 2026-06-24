@@ -85,6 +85,8 @@ export interface AugmentationPlan {
   ops: Op[];
   /** Present when the model declines the request. */
   refused?: { reason: string };
+  /** Present when the user asks a question about the page (e.g. summarize). */
+  answer?: string;
 }
 
 export const OP_NAMES = [
@@ -168,7 +170,8 @@ export function validatePlan(value: unknown): ValidationResult {
     if (err) return { ok: false, error: err };
   }
 
-  return { ok: true, plan: { version: 1, summary: value.summary, ops: value.ops as Op[] } };
+  const answer = typeof value.answer === "string" ? value.answer : undefined;
+  return { ok: true, plan: { version: 1, summary: value.summary, ops: value.ops as Op[], ...(answer ? { answer } : {}) } };
 }
 
 /** Extract a JSON object from a possibly-noisy model response, then validate it. */

@@ -18,10 +18,15 @@ import { safeResponseText, type CompletionRequest } from "./gateway";
 export async function callBackboard(
   settings: Settings,
   apiKey: string,
-  { system, user }: CompletionRequest
+  { system, user, history }: CompletionRequest
 ): Promise<string> {
   const url = settings.baseUrl.replace(/\/+$/, "") + "/threads/messages";
-  const content = `${system}\n\n---\n\n${user}`;
+  const historyBlock = (history ?? [])
+    .map((m) => `[${m.role.toUpperCase()}]\n${m.content}`)
+    .join("\n\n");
+  const content = historyBlock
+    ? `${system}\n\n---\n\nPrevious conversation:\n${historyBlock}\n\n---\n\n${user}`
+    : `${system}\n\n---\n\n${user}`;
 
   const res = await fetch(url, {
     method: "POST",

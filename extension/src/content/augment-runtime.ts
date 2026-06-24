@@ -43,8 +43,39 @@ export function resetAll(): void {
       /* best-effort restore */
     }
   }
+  augmentsEnabled = true;
   // Safety net for anything still tagged as injected.
   document.querySelectorAll("[data-augment-injected]").forEach((n) => n.remove());
+}
+
+/** Toggle all augmentations on/off without destroying the undo stack. */
+export function toggleAugments(enabled: boolean): void {
+  augmentsEnabled = enabled;
+  // Toggle injected <style> elements.
+  document.querySelectorAll<HTMLStyleElement>("[data-augment-injected]").forEach((el) => {
+    el.disabled = !enabled;
+  });
+  // Toggle inline style overrides stored on elements.
+  document.querySelectorAll<HTMLElement>("[data-augment-original-style]").forEach((el) => {
+    if (enabled) {
+      // Re-apply the augmented style.
+      const augmented = el.getAttribute("data-augment-style") ?? "";
+      el.setAttribute("style", augmented);
+    } else {
+      // Store current augmented style and restore original.
+      el.setAttribute("data-augment-style", el.getAttribute("style") ?? "");
+      el.setAttribute("style", el.getAttribute("data-augment-original-style") ?? "");
+    }
+  });
+}
+
+let augmentsEnabled = true;
+
+/** Save original style attribute on first modification so toggle can restore it. */
+function saveOriginalStyle(el: HTMLElement): void {
+  if (!el.hasAttribute("data-augment-original-style")) {
+    el.setAttribute("data-augment-original-style", el.getAttribute("style") ?? "");
+  }
 }
 
 function applyOp(op: Op): void {
@@ -60,6 +91,7 @@ function applyOp(op: Op): void {
     case "hide": {
       for (const el of matches(op.selector, op.all ?? true)) {
         const he = el as HTMLElement;
+        saveOriginalStyle(he);
         const prev = he.style.getPropertyValue("display");
         const prevPriority = he.style.getPropertyPriority("display");
         he.style.setProperty("display", "none", "important");
@@ -70,6 +102,7 @@ function applyOp(op: Op): void {
     case "show": {
       for (const el of matches(op.selector, op.all ?? true)) {
         const he = el as HTMLElement;
+        saveOriginalStyle(he);
         const prev = he.style.getPropertyValue("display");
         const prevPriority = he.style.getPropertyPriority("display");
         he.style.setProperty("display", "revert");
@@ -99,6 +132,7 @@ function applyOp(op: Op): void {
     case "setStyle": {
       for (const el of matches(op.selector, op.all ?? true)) {
         const he = el as HTMLElement;
+        saveOriginalStyle(he);
         for (const [prop, value] of Object.entries(op.styles)) {
           const cssProp = toKebab(prop);
           const prev = he.style.getPropertyValue(cssProp);

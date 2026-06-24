@@ -36,10 +36,22 @@ const MAX_CLASS_TOKENS = 6;
 const MAX_TEXT = 120;
 const MAX_DEPTH = 14;
 
-export function serializeDom(maxChars = 14000): string {
+export interface DomSerializeResult {
+  html: string;
+  meta: {
+    totalElements: number;
+    serializedElements: number;
+    totalChars: number;
+    maxChars: number;
+    truncated: boolean;
+  };
+}
+
+export function serializeDom(maxChars = 14000): DomSerializeResult {
   const out: string[] = [];
   let used = 0;
   let truncated = false;
+  let serializedElements = 0;
 
   const push = (s: string): boolean => {
     if (used + s.length > maxChars) {
@@ -62,6 +74,7 @@ export function serializeDom(maxChars = 14000): string {
     const text = directText(el);
     const line = `${indent}<${tag}${attrs}>${text ? " " + truncate(text, MAX_TEXT) : ""}\n`;
     if (!push(line)) return;
+    serializedElements++;
 
     if (depth >= MAX_DEPTH) return;
     for (const child of Array.from(el.children)) {
@@ -70,10 +83,20 @@ export function serializeDom(maxChars = 14000): string {
     }
   };
 
+  const totalElements = document.body ? document.body.querySelectorAll("*").length : 0;
   if (document.body) walk(document.body, 0);
   let result = out.join("");
   if (truncated) result += "<!-- …DOM truncated… -->\n";
-  return result;
+  return {
+    html: result,
+    meta: {
+      totalElements,
+      serializedElements,
+      totalChars: used,
+      maxChars,
+      truncated,
+    },
+  };
 }
 
 function isHidden(el: Element): boolean {
