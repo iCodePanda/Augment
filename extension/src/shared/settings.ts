@@ -21,8 +21,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   provider: "backboard",
   baseUrl: "https://app.backboard.io/api",
-  model: "gpt-4o",
-  llmProvider: "openai",
+  model: "claude-opus-4-8",
+  llmProvider: "anthropic",
   maxOutlineChars: 14000,
 };
 
