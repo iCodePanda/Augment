@@ -37,6 +37,10 @@
         <input id="model" type="text" placeholder="gpt-4o" />
       </label>
       <label class="field">
+        <span>Max outline chars</span>
+        <input id="maxOutlineChars" type="number" min="1000" max="200000" step="1000" placeholder="14000" />
+      </label>
+      <label class="field">
         <span>API key</span>
         <input id="apiKey" type="password" placeholder="X-API-Key…" autocomplete="off" />
       </label>
@@ -60,10 +64,19 @@
 
       <div class="actions">
         <button id="run" class="btn btn-primary">Augment page</button>
-        <button id="reset" class="btn btn-ghost" title="Undo all changes on this page">Reset</button>
+        <label class="toggle-label" title="Toggle augmentations on/off">
+          <input id="toggle" type="checkbox" checked />
+          <span class="toggle-slider"></span>
+          <span class="toggle-text">On</span>
+        </label>
       </div>
 
       <div id="log" class="log" aria-live="polite"></div>
+
+      <details id="debug-panel" class="debug-panel">
+        <summary>Debug info</summary>
+        <div id="debug-content" class="debug-content">No data yet. Run a prompt to see page metadata.</div>
+      </details>
     </main>
 
     <script src="sidepanel.js"></script>

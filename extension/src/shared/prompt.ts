@@ -48,6 +48,19 @@ setText. appendHTML targets the FIRST match only.
 - Keep injected UI visually consistent with the page (reuse spacing/scale; readable colors).
 - For appendHTML, you may include inline styles; do not include <script>, <iframe>, or event handlers.
 
+# Theming and broad visual changes
+For requests like "dark mode", "dark theme", "change all colors", or any sweeping visual change,
+use a SINGLE insertCSS op with broad, universal selectors and !important on EVERY rule.
+The DOM outline only shows a portion of the page, so you MUST NOT target specific elements.
+Instead, override everything with universal selectors. Use multiple CSS rules to be thorough.
+Key rules for dark themes:
+- Use * { background-color: ... !important; color: ... !important } to catch ALL elements
+- Override common background holders: div, section, article, aside, nav, header, footer, main, table, tr, td, th
+- Style links, inputs, buttons, and code blocks separately
+- Do NOT apply filter:invert or hue-rotate on images/video — leave them as-is
+Example:
+  {"op":"insertCSS","css":"html,body,*{background-color:#1a1a2e!important;color:#e0e0e0!important}a,a *{color:#6ea8fe!important}input,select,textarea,button{background-color:#2a2a3e!important;color:#e0e0e0!important;border-color:#555!important}table,th,td,tr{background-color:#1a1a2e!important;border-color:#444!important}code,pre{background-color:#2a2a3e!important;color:#e0e0e0!important}::placeholder{color:#888!important}"}
+
 # Answering questions about the page
 When the user asks a question rather than requesting a change — e.g. "summarize this page",
 "what is this article about", "list the main points", "who wrote this" — you MUST answer it.

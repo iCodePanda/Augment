@@ -6,6 +6,7 @@
 import { loadApiKey, loadSettings } from "../shared/settings";
 import { buildSystemPrompt, buildUserPrompt } from "../shared/prompt";
 import { generateCompletion } from "../shared/llm/gateway";
+import { getModelContextLimit } from "../shared/llm/gateway";
 import type { ChatMessage } from "../shared/llm/gateway";
 import { parsePlan } from "../shared/plan";
 import type { PanelToSw, SwToPanel, ExtractResult, ApplyResult } from "../shared/types";
@@ -25,6 +26,8 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((msg: PanelToSw) => {
     if (msg?.type === "RUN_AUGMENT") {
       runAugment(port, msg.prompt).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    } else if (msg?.type === "TOGGLE") {
+      togglePage(msg.enabled).catch(() => {});
     } else if (msg?.type === "RESET") {
       resetPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
     }
@@ -56,11 +59,12 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
 
   post(port, { type: "STATUS", message: "Reading the page…" });
   await ensureContentScript(tab.id);
-  const extract = (await sendToTab(tab.id, { type: "EXTRACT_DOM" })) as ExtractResult | undefined;
+  const extract = (await sendToTab(tab.id, { type: "EXTRACT_DOM", maxChars: settings.maxOutlineChars })) as ExtractResult | undefined;
   if (!extract?.ok) {
     post(port, { type: "ERROR", message: "Could not read this page. Try reloading it." });
     return;
   }
+  console.log("[Augment] DOM outline sent to LLM:\n", extract.html);
 
   post(port, { type: "STATUS", message: `Asking ${settings.model}…` });
   const system = buildSystemPrompt();
@@ -71,8 +75,20 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     request: prompt,
   });
 
-  const raw = await generateCompletion(settings, apiKey, { system, user, history: tabHistory.get(tab.id!) ?? [] });
+  const history = tabHistory.get(tab.id!) ?? [];
+  const raw = await generateCompletion(settings, apiKey, { system, user, history });
   console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
+
+  // Estimate tokens (~4 chars per token) and send updated meta.
+  if (extract.meta) {
+    const historyChars = history.reduce((sum, m) => sum + m.content.length, 0);
+    const totalPromptChars = system.length + user.length + historyChars;
+    extract.meta.estimatedTokens = Math.ceil(totalPromptChars / 4);
+    extract.meta.historyTurns = Math.floor(history.length / 2);
+    extract.meta.contextLimit = getModelContextLimit(settings.model);
+    post(port, { type: "META", meta: extract.meta });
+  }
+
   const parsed = parsePlan(raw);
   if (!parsed.ok) {
     post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
@@ -129,6 +145,12 @@ async function resetPage(port: chrome.runtime.Port): Promise<void> {
   } else {
     post(port, { type: "ERROR", message: "Nothing to reset on this page." });
   }
+}
+
+async function togglePage(enabled: boolean): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id) return;
+  await sendToTab(tab.id, { type: "TOGGLE", enabled });
 }
 
 // ---- helpers ----

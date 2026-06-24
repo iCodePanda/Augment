@@ -3,7 +3,7 @@
 // Guarded so repeated injection never registers duplicate listeners.
 
 import { serializeDom } from "./dom-serializer";
-import { applyPlan, resetAll } from "./augment-runtime";
+import { applyPlan, resetAll, toggleAugments } from "./augment-runtime";
 
 declare global {
   interface Window {
@@ -18,19 +18,24 @@ if (!window.__augmentReady) {
     handle(msg)
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) }));
-    return true; // keep the message channel open for the async response
+    return true;
   });
 }
 
-async function handle(msg: { type?: string; plan?: import("../shared/plan").AugmentationPlan }): Promise<unknown> {
+async function handle(msg: { type?: string; maxChars?: number; enabled?: boolean; plan?: import("../shared/plan").AugmentationPlan }): Promise<unknown> {
   switch (msg?.type) {
     case "PING":
       return { ok: true };
-    case "EXTRACT_DOM":
-      return { ok: true, html: serializeDom(), title: document.title, url: location.href };
+    case "EXTRACT_DOM": {
+      const { html, meta } = serializeDom(msg.maxChars);
+      return { ok: true, html, title: document.title, url: location.href, meta };
+    }
     case "APPLY_PLAN":
       if (!msg.plan) return { ok: false, error: "no plan provided" };
       return { ok: true, ...applyPlan(msg.plan) };
+    case "TOGGLE":
+      toggleAugments(msg.enabled ?? true);
+      return { ok: true };
     case "RESET":
       resetAll();
       return { ok: true };
