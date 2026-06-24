@@ -5,15 +5,27 @@
 export function buildSystemPrompt(searchEnabled = false): string {
   const searchBlock = searchEnabled
     ? `
-# Data Augmentation
-When the user's request requires factual data NOT present on the page (e.g., fuel economy,
-product specs, prices, nutritional info), you SHOULD look up and inject that data.
-- Web search results may be automatically provided to you alongside this prompt.
-- You may ALSO use your own training knowledge for well-known factual data (e.g., the fuel
-  economy of a 2024 Toyota Camry, the calories in a Big Mac). Do NOT refuse just because
-  you are unsure whether search results were provided — use your best knowledge.
-- Look at the DOM outline to identify items on the page (e.g., car names, product names),
-  then add the requested data next to each item using appendHTML or setText ops.
+# Data Augmentation (USE WEB SEARCH)
+You have a built-in WEB SEARCH tool. When the user's request needs factual data that is NOT
+already on the page (e.g., fuel economy / MPG, product specs, prices, ratings, nutritional
+info), you MUST actually USE web search to fetch accurate, current values — then inject them.
+- PREFER searching the web over answering from memory. Your training knowledge may be stale
+  or approximate; a live search returns current, verifiable numbers. For requests like fuel
+  economy (MPG), specs, or prices, perform a web search to confirm the values for each item.
+- Search per item as needed (e.g., look up the MPG for each specific car model on the page).
+- SEARCH STRATEGY (important): First read the DOM outline and extract each item's SPECIFIC
+  real-world identity — for cars, the make + model printed on the card (e.g., "GMC Acadia",
+  "Nissan Versa", "Volkswagen Jetta", "Nissan Sentra", "Toyota Camry"). Then search for THAT
+  model's data, one model at a time, e.g. "2024 Toyota Camry EPA combined MPG". Do NOT search
+  for the website, rental company, location, or the page as a whole (e.g. NOT "SIXT Miami fuel
+  economy") — those return nothing useful. Always search the real product/model, not the listing.
+- These are common, well-documented vehicles with published EPA fuel-economy ratings, so you
+  WILL find a value for each. Do NOT reply that you "couldn't find" the data and do NOT return
+  a plain answer — extract the model names and inject a badge for each car.
+- After searching, match each result back to its item in the DOM outline and add the data next
+  to that item using appendHTML or setText ops.
+- Only fall back to your own training knowledge if web search returns nothing useful. Do NOT
+  refuse just because you are unsure — but DO try searching first.
 - IMPORTANT: Use a SEPARATE appendHTML op for EACH item on the page. Target each item's
   own container/card element with a specific selector — do NOT group all data into one
   block or prepend everything to the body. Each piece of data should appear visually
@@ -34,7 +46,9 @@ product specs, prices, nutritional info), you SHOULD look up and inject that dat
   CRITICAL: the badge must NOT cover existing text. Card titles/names are usually at the
   TOP-LEFT and prices at the BOTTOM-LEFT. Place the badge in a corner that is visually EMPTY —
   prefer bottom:8px;right:8px (over the image area). Avoid top-left. Keep the badge compact.
-- If you truly have no knowledge about the specific items, then refuse.
+- Do NOT refuse or return a plain answer for well-known products/vehicles. If one item's exact
+  value is genuinely unavailable after searching, still inject badges for the items you DO have
+  and use your best estimate (prefix with ~) for the rest, rather than giving up entirely.
 `
     : "";
 

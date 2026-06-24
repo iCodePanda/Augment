@@ -1,5 +1,5 @@
 import type { Settings } from "../settings";
-import { safeResponseText, type CompletionRequest } from "./gateway";
+import { safeResponseText, type CompletionRequest, type CompletionResult } from "./gateway";
 
 // Anthropic Messages API. We call it from the service worker via raw fetch.
 // The "anthropic-dangerous-direct-browser-access" header opts into direct
@@ -12,7 +12,7 @@ export async function callAnthropic(
   settings: Settings,
   apiKey: string,
   { system, user, history, searchEnabled }: CompletionRequest
-): Promise<string> {
+): Promise<CompletionResult> {
   const messages = [
     ...(history ?? []).map((m) => ({ role: m.role, content: m.content })),
     { role: "user" as const, content: user },
@@ -54,5 +54,7 @@ export async function callAnthropic(
     .map((b) => b.text ?? "")
     .join("");
   if (!text) throw new Error("Anthropic response contained no text content.");
-  return text;
+  // web_search produces server_tool_use / web_search_tool_result blocks.
+  const usedWebSearch = !!data.content?.some((b) => b.type.includes("web_search") || b.type === "server_tool_use");
+  return { content: text, usedWebSearch };
 }

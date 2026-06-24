@@ -46,11 +46,18 @@ export interface CompletionRequest {
   searchEnabled?: boolean;
 }
 
+/** Result of a completion, including whether the model used web search. */
+export interface CompletionResult {
+  content: string;
+  /** True if the model performed a web search while answering. */
+  usedWebSearch: boolean;
+}
+
 export async function generateCompletion(
   settings: Settings,
   apiKey: string,
   req: CompletionRequest
-): Promise<string> {
+): Promise<CompletionResult> {
   if (settings.provider === "backboard") {
     return callBackboard(settings, apiKey, req);
   }

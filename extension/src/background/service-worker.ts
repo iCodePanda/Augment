@@ -77,8 +77,14 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   });
 
   const history = tabHistory.get(tab.id!) ?? [];
-  const raw = await generateCompletion(settings, apiKey, { system, user, history, searchEnabled: searchSupported });
+  const completion = await generateCompletion(settings, apiKey, { system, user, history, searchEnabled: searchSupported });
+  const raw = completion.content;
   console.log("[Augment] raw LLM response:", raw.slice(0, 2000));
+
+  // Let the user know if the model searched the web for data.
+  if (completion.usedWebSearch) {
+    post(port, { type: "STATUS", message: "🔍 Searched the web for data…" });
+  }
 
   // Estimate tokens (~4 chars per token) and send updated meta.
   if (extract.meta) {
