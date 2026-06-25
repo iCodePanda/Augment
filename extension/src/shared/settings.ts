@@ -1,9 +1,8 @@
 // Settings persistence.
 // - Non-sensitive settings live in chrome.storage.local (survive restarts).
-// - The API key lives in chrome.storage.session, whose default access level is
-//   TRUSTED_CONTEXTS — so the key is readable by the side panel and service worker
-//   but NOT by content scripts running in web pages. The trade-off: the key must be
-//   re-entered after a full browser restart. For production, broker keys via a backend.
+// - The API key is read from the repo-root .env (AUGMENT_API_KEY) and baked into the bundle
+//   at build time (see build.mjs), so it is not entered in the UI. This is a local-dev
+//   convenience: the key ends up in the bundled JS. For production, broker keys via a backend.
 
 export type Provider = "backboard" | "openai" | "anthropic";
 
@@ -53,8 +52,8 @@ export function providerForModel(model: string): string {
   return MODELS.find((m) => m.id === model)?.llmProvider ?? DEFAULT_SETTINGS.llmProvider ?? "openai";
 }
 
-// Build-time NON-SECRET defaults injected from the repo-root .env (see build.mjs).
-// The API key is never injected — it lives only in .env and is entered via the UI.
+// Build-time defaults injected from the repo-root .env (see build.mjs). This includes the
+// API key, so the key is read from .env at build time rather than entered in the UI.
 declare const __AUGMENT_ENV__: Record<string, string> | undefined;
 
 function envValues(): Record<string, string> {
@@ -85,10 +84,5 @@ export async function saveSettings(settings: Settings): Promise<void> {
 }
 
 export async function loadApiKey(): Promise<string> {
-  const stored = await chrome.storage.session.get("apiKey");
-  return typeof stored.apiKey === "string" ? stored.apiKey : "";
-}
-
-export async function saveApiKey(apiKey: string): Promise<void> {
-  await chrome.storage.session.set({ apiKey });
+  return envValues().AUGMENT_API_KEY ?? "";
 }

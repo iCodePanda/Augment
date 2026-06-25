@@ -8,7 +8,6 @@ import {
   providerForModel,
   loadApiKey,
   loadSettings,
-  saveApiKey,
   saveSettings,
   type Provider,
   type Settings,
@@ -29,7 +28,6 @@ const els = {
   baseUrl: $<HTMLInputElement>("baseUrl"),
   model: $<HTMLSelectElement>("model"),
   maxOutlineChars: $<HTMLInputElement>("maxOutlineChars"),
-  apiKey: $<HTMLInputElement>("apiKey"),
   saveSettings: $<HTMLButtonElement>("save-settings"),
   examples: $("examples"),
   prompt: $<HTMLTextAreaElement>("prompt"),
@@ -50,12 +48,11 @@ async function init(): Promise<void> {
   populateModels();
   els.model.value = settings.model;
   els.maxOutlineChars.value = String(settings.maxOutlineChars ?? 60000);
-  els.apiKey.value = apiKey;
   syncProviderUi();
 
   if (!apiKey) {
     els.settings.classList.remove("hidden");
-    addLog("Add your API key in Settings to get started.", "status");
+    addLog("Set AUGMENT_API_KEY in your .env file to get started.", "status");
   }
 
   els.settingsToggle.addEventListener("click", () => els.settings.classList.toggle("hidden"));
@@ -115,10 +112,7 @@ async function onSaveSettings(): Promise<void> {
     llmProvider: providerForModel(els.model.value),
     maxOutlineChars: parseInt(els.maxOutlineChars.value, 10) || 60000,
   };
-  await Promise.all([
-    saveSettings(settings),
-    saveApiKey(els.apiKey.value.trim()),
-  ]);
+  await saveSettings(settings);
   addLog("Settings saved.", "ok");
   els.settings.classList.add("hidden");
 }

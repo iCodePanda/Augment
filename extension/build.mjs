@@ -14,9 +14,10 @@ const distDir = join(root, "dist");
 const staticDir = join(root, "static");
 const watchMode = process.argv.includes("--watch");
 
-// Dev convenience: bake the repo-root .env's NON-SECRET config (provider, base URL, model)
-// into the bundle as build-time defaults. The API key is deliberately EXCLUDED so it never
-// appears outside .env; the key is entered in the side panel UI at runtime.
+// Dev convenience: bake the repo-root .env's config (provider, base URL, model, and the
+// API key) into the bundle as build-time defaults. NOTE: this embeds the API key into the
+// bundled JS, so it should only be used for local development — never ship a build of this
+// to untrusted users. For production, broker keys via a backend.
 function readEnvDefaults() {
   const envPath = join(root, "..", ".env");
   const out = {};
@@ -25,8 +26,7 @@ function readEnvDefaults() {
     if (/^\s*#/.test(line) || !line.includes("=")) continue;
     const idx = line.indexOf("=");
     const key = line.slice(0, idx).trim();
-    // Never embed the API key in the bundle — it must live only in .env.
-    if (key === "AUGMENT_API_KEY" || !/^AUGMENT_[A-Z_]+$/.test(key)) continue;
+    if (!/^AUGMENT_[A-Z_]+$/.test(key)) continue;
     out[key] = line.slice(idx + 1).trim();
   }
   return out;
