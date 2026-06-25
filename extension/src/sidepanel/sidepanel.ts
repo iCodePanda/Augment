@@ -38,9 +38,27 @@ const els = {
   toast: $("toast"),
   progress: $("progress"),
   debugContent: $("debug-content"),
+  demoFab: $<HTMLButtonElement>("demo-fab"),
+  demoList: $("demo-list"),
+  demoItems: $("demo-items"),
 };
 
 let busy = false;
+
+/** Hand-curated cheatsheet for live hackathon demos: each entry loads a site and pre-fills
+ *  a prompt so the flow can be reproduced reliably on stage. Edit freely. */
+const DEMOS: { title: string; website: string; prompt: string }[] = [
+  {
+    title: "Dark mode",
+    website: "https://en.wikipedia.org/wiki/Web_browser",
+    prompt: "Give the page a clean dark theme.",
+  },
+  {
+    title: "Car rental MPG",
+    website: "https://www.sixt.com/",
+    prompt: "Show me the fuel economy for all the cars on this page. Add the info to each car card on the page",
+  },
+];
 
 void init();
 
@@ -79,6 +97,17 @@ async function init(): Promise<void> {
       autoGrowPrompt();
     }
   });
+  renderDemos();
+  els.demoFab.addEventListener("click", toggleDemoList);
+  document.addEventListener("click", (e) => {
+    if (!els.demoList.classList.contains("hidden")) {
+      const target = e.target as Node;
+      if (!els.demoList.contains(target) && !els.demoFab.contains(target)) closeDemoList();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeDemoList();
+  });
   // Refresh suggestions when the user switches tabs or a page finishes loading.
   chrome.tabs.onActivated.addListener(scheduleSuggestions);
   chrome.tabs.onUpdated.addListener((_id, info, tab) => {
@@ -101,6 +130,61 @@ function showToast(message: string): void {
   els.toast.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
+}
+
+// ---- Demo cheatsheet ----
+
+/** Render the curated demo entries into the popover list. */
+function renderDemos(): void {
+  els.demoItems.replaceChildren();
+  DEMOS.forEach((demo) => {
+    const item = document.createElement("button");
+    item.className = "demo-item";
+    item.setAttribute("role", "menuitem");
+
+    const title = document.createElement("span");
+    title.className = "demo-item-title";
+    title.textContent = demo.title;
+
+    const site = document.createElement("span");
+    site.className = "demo-item-site";
+    site.textContent = demo.website;
+
+    const prompt = document.createElement("span");
+    prompt.className = "demo-item-prompt";
+    prompt.textContent = demo.prompt;
+
+    item.append(title, site, prompt);
+    item.addEventListener("click", () => runDemo(demo));
+    els.demoItems.appendChild(item);
+  });
+}
+
+function toggleDemoList(): void {
+  if (els.demoList.classList.contains("hidden")) openDemoList();
+  else closeDemoList();
+}
+
+function openDemoList(): void {
+  els.demoList.classList.remove("hidden");
+  els.demoFab.setAttribute("aria-expanded", "true");
+}
+
+function closeDemoList(): void {
+  els.demoList.classList.add("hidden");
+  els.demoFab.setAttribute("aria-expanded", "false");
+}
+
+/** Load the demo's website in the active tab and pre-fill its prompt. */
+function runDemo(demo: { title: string; website: string; prompt: string }): void {
+  els.prompt.value = demo.prompt;
+  autoGrowPrompt();
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tabId = tabs[0]?.id;
+    if (tabId !== undefined) chrome.tabs.update(tabId, { url: demo.website });
+  });
+  closeDemoList();
+  showToast(`Loaded demo: ${demo.title}`);
 }
 
 // ---- Page-aware suggestions ----
