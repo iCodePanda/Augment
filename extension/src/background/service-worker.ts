@@ -104,10 +104,34 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     post(port, { type: "META", meta: extract.meta });
   }
 
-  const parsed = parsePlan(raw);
+  let parsed = parsePlan(raw);
   if (!parsed.ok) {
-    post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
-    return;
+    // Repair pass: some providers don't enforce JSON output (notably Backboard, which ignores
+    // json_output while web search is active), so the model occasionally replies in prose with
+    // no JSON plan. Retry once in strict JSON mode (search off → json_output on) before giving up.
+    post(port, { type: "STATUS", message: "Tidying up the response…" });
+    const stopRepairKeepAlive = startKeepAlive();
+    let repairRaw = "";
+    try {
+      const repair = await generateCompletion(settings, apiKey, {
+        system,
+        user: `${user}\n\nIMPORTANT: Respond with ONLY the JSON Augmentation Plan object described above — no prose, no explanation, no markdown fences.`,
+        history,
+        searchEnabled: false,
+      });
+      repairRaw = repair.content;
+    } catch {
+      /* fall through to the error below */
+    } finally {
+      stopRepairKeepAlive();
+    }
+    console.log("[Augment] repair (JSON-mode) response:", repairRaw.slice(0, 2000));
+    const reparsed = repairRaw ? parsePlan(repairRaw) : parsed;
+    if (!reparsed.ok) {
+      post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
+      return;
+    }
+    parsed = reparsed;
   }
 
   // Let the user know if the model searched the web for data. We trust the provider's own
