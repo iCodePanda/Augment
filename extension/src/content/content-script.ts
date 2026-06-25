@@ -33,6 +33,8 @@ async function handle(msg: { type?: string; maxChars?: number; enabled?: boolean
     case "APPLY_PLAN":
       if (!msg.plan) return { ok: false, error: "no plan provided" };
       return { ok: true, ...applyPlan(msg.plan) };
+    case "HAS_AUGMENTS":
+      return { ok: true, count: document.querySelectorAll("[data-augment-injected]").length };
     case "TOGGLE":
       toggleAugments(msg.enabled ?? true);
       return { ok: true };
