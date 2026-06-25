@@ -6,6 +6,9 @@ export type PanelToSw =
   | { type: "RUN_AUGMENT"; prompt: string }
   | { type: "TOGGLE"; enabled: boolean }
   | { type: "SUGGEST" }
+  | { type: "UNDO" }
+  | { type: "REDO" }
+  | { type: "HISTORY" }
   | { type: "RESET" };
 
 export type SwToPanel =
@@ -14,6 +17,7 @@ export type SwToPanel =
   | { type: "ANSWER"; summary: string; answer: string }
   | { type: "META"; meta: DomMeta }
   | { type: "SUGGESTIONS"; suggestions: Suggestion[] }
+  | { type: "HISTORY"; undo: string[]; redo: string[] }
   | { type: "REFUSED"; reason: string }
   | { type: "ERROR"; message: string };
 

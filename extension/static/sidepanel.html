@@ -41,7 +41,16 @@
       <button id="save-settings" class="btn btn-secondary">Save settings</button>
     </section>
 
-    <main class="main">
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" id="tab-btn-augment" data-tab="augment" role="tab" aria-selected="true">
+        Augment
+      </button>
+      <button class="tab" id="tab-btn-history" data-tab="history" role="tab" aria-selected="false">
+        History <span id="history-count" class="tab-count"></span>
+      </button>
+    </nav>
+
+    <main class="main tab-panel" id="panel-augment">
       <div class="examples-bar">
         <span class="examples-title">Suggested for this page</span>
         <span id="tailored-badge" class="tailored-badge hidden">✨ Tailored</span>
@@ -69,6 +78,19 @@
         <div id="debug-content" class="debug-content">No data yet. Run a prompt to see page metadata.</div>
       </details>
     </main>
+
+    <section class="main tab-panel history-view hidden" id="panel-history">
+      <div class="history-actions">
+        <button id="undo" class="btn btn-secondary btn-history" title="Undo the last change" disabled>
+          ↶ Undo
+        </button>
+        <button id="redo" class="btn btn-secondary btn-history" title="Redo" disabled>↷ Redo</button>
+      </div>
+      <div class="history-list" id="history-list"></div>
+      <button id="clear-history" class="btn btn-ghost btn-clear-history" title="Remove all changes and saved history for this page" disabled>
+        Clear all history
+      </button>
+    </section>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 

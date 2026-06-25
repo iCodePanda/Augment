@@ -9,8 +9,16 @@ import { generateCompletion } from "../shared/llm/gateway";
 import { getModelContextLimit } from "../shared/llm/gateway";
 import type { ChatMessage } from "../shared/llm/gateway";
 import { parsePlan } from "../shared/plan";
+import type { AugmentationPlan } from "../shared/plan";
 import type { PanelToSw, SwToPanel, ExtractResult, ApplyResult } from "../shared/types";
-import { appendSavedPlan, clearSavedPlans, getSavedEntry } from "./store";
+import {
+  appendSavedPlan,
+  clearSavedPlans,
+  getSavedEntry,
+  getHistoryState,
+  undoLastPlan,
+  redoLastPlan,
+} from "./store";
 
 // Per-tab conversation history (cleared on reset, tab close, or navigation).
 const tabHistory = new Map<number, ChatMessage[]>();
@@ -33,6 +41,12 @@ chrome.runtime.onConnect.addListener((port) => {
       suggestPrompts(port).catch(() => post(port, { type: "SUGGESTIONS", suggestions: [] }));
     } else if (msg?.type === "RESET") {
       resetPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    } else if (msg?.type === "UNDO") {
+      undoPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    } else if (msg?.type === "REDO") {
+      redoPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
+    } else if (msg?.type === "HISTORY") {
+      sendHistory(port).catch(() => {});
     }
   });
 });
@@ -172,7 +186,10 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
   }
 
   // Persist so the change survives a page refresh — re-applied automatically on next load.
-  if (tab.url) await appendSavedPlan(tab.url, extract.title || tab.title || "", parsed.plan);
+  if (tab.url) {
+    await appendSavedPlan(tab.url, extract.title || tab.title || "", parsed.plan);
+    await sendHistory(port);
+  }
 
   post(port, {
     type: "DONE",
@@ -236,6 +253,7 @@ async function resetPage(port: chrome.runtime.Port): Promise<void> {
   const res = await sendToTab(tab.id, { type: "RESET" });
   if (tab.url) await clearSavedPlans(tab.url);
   tabHistory.delete(tab.id!);
+  await sendHistory(port);
   if (res && (res as { ok: boolean }).ok) {
     post(port, { type: "DONE", summary: "Page reset to its original state.", appliedCount: 0 });
   } else {
@@ -251,6 +269,52 @@ async function togglePage(enabled: boolean): Promise<void> {
   const tab = await getActiveTab();
   if (!tab?.id) return;
   await sendToTab(tab.id, { type: "TOGGLE", enabled });
+}
+
+/** Undo the most recent change: pop it onto the redo stack and re-render the page from the
+ *  remaining saved plans. */
+async function undoPage(port: chrome.runtime.Port): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id || !tab.url) {
+    post(port, { type: "ERROR", message: "No active tab found." });
+    return;
+  }
+  const remaining = await undoLastPlan(tab.url);
+  if (remaining === null) {
+    await sendHistory(port);
+    post(port, { type: "DONE", summary: "Nothing to undo.", appliedCount: 0 });
+    return;
+  }
+  await ensureContentScript(tab.id);
+  await renderPlans(tab.id, remaining);
+  await sendHistory(port);
+  post(port, { type: "DONE", summary: "Undid the last change.", appliedCount: 0 });
+}
+
+/** Redo the most recently undone change: move it back onto the applied stack and re-render. */
+async function redoPage(port: chrome.runtime.Port): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id || !tab.url) {
+    post(port, { type: "ERROR", message: "No active tab found." });
+    return;
+  }
+  const plans = await redoLastPlan(tab.url);
+  if (plans === null) {
+    await sendHistory(port);
+    post(port, { type: "DONE", summary: "Nothing to redo.", appliedCount: 0 });
+    return;
+  }
+  await ensureContentScript(tab.id);
+  await renderPlans(tab.id, plans);
+  await sendHistory(port);
+  post(port, { type: "DONE", summary: "Redid the change.", appliedCount: 0 });
+}
+
+/** Post the current undo/redo change summaries so the panel can render history + buttons. */
+async function sendHistory(port: chrome.runtime.Port): Promise<void> {
+  const tab = await getActiveTab();
+  const state = tab?.url ? await getHistoryState(tab.url) : { undo: [], redo: [] };
+  post(port, { type: "HISTORY", undo: state.undo, redo: state.redo });
 }
 
 // ---- helpers ----
@@ -290,13 +354,7 @@ async function reapplySaved(tabId: number, tab: chrome.tabs.Tab): Promise<void> 
 
     // Idempotent (re)application: clear any prior injected nodes, then re-tag + re-apply each
     // plan. Mirrors the original extract→apply sequence for a faithful replay.
-    const applyAll = async (): Promise<void> => {
-      await sendToTab(tabId, { type: "RESET" });
-      for (const plan of entry.plans) {
-        await sendToTab(tabId, { type: "EXTRACT_DOM", maxChars: 1_000_000 });
-        await sendToTab(tabId, { type: "APPLY_PLAN", plan });
-      }
-    };
+    const applyAll = (): Promise<void> => renderPlans(tabId, entry.plans);
     const injectedCount = async (): Promise<number> => {
       const res = (await sendToTab(tabId, { type: "HAS_AUGMENTS" })) as
         | { ok: boolean; count?: number }
@@ -326,6 +384,16 @@ async function reapplySaved(tabId: number, tab: chrome.tabs.Tab): Promise<void> 
 /** Promise-based delay used to space out reapply checks. */
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Reset the page, then re-tag + apply each plan in order. Shared by the load-time replay and
+ *  the undo/redo handlers so the page is always rebuilt faithfully from the current stack. */
+async function renderPlans(tabId: number, plans: AugmentationPlan[]): Promise<void> {
+  await sendToTab(tabId, { type: "RESET" });
+  for (const plan of plans) {
+    await sendToTab(tabId, { type: "EXTRACT_DOM", maxChars: 1_000_000 });
+    await sendToTab(tabId, { type: "APPLY_PLAN", plan });
+  }
 }
 
 async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
