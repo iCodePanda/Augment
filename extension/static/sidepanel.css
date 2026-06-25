@@ -16,6 +16,35 @@
   box-sizing: border-box;
 }
 
+/* Dark-themed scrollbars to match the panel background. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid var(--bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--panel-2);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -23,7 +52,8 @@ body {
   font-size: 14px;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .app-header {
@@ -72,6 +102,9 @@ body {
   padding: 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  max-height: 70vh;
+  overflow-y: auto;
 }
 
 .settings.hidden {
@@ -127,6 +160,15 @@ textarea:focus {
   gap: 12px;
   padding: 14px;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The prompt/examples/actions stay fixed; only the log scrolls. */
+.examples,
+.main > .field,
+.actions {
+  flex-shrink: 0;
 }
 
 .examples {
@@ -198,6 +240,9 @@ textarea:focus {
   gap: 6px;
   font-size: 13px;
   margin-top: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .log-entry {
@@ -241,6 +286,7 @@ textarea:focus {
   margin-top: 12px;
   font-size: 12px;
   color: var(--muted);
+  flex-shrink: 0;
 }
 
 .toggle-label {
