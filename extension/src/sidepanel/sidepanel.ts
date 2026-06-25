@@ -12,7 +12,7 @@ import {
   type Provider,
   type Settings,
 } from "../shared/settings";
-import type { SwToPanel } from "../shared/types";
+import type { SwToPanel, Suggestion } from "../shared/types";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -74,6 +74,72 @@ async function init(): Promise<void> {
       els.prompt.focus();
     }
   });
+  // Refresh suggestions when the user switches tabs or a page finishes loading.
+  chrome.tabs.onActivated.addListener(scheduleSuggestions);
+  chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+    if (info.status === "complete" && tab.active) scheduleSuggestions();
+  });
+  requestSuggestions();
+}
+
+// ---- Page-aware suggestions ----
+
+const DEFAULT_SUGGESTIONS: Suggestion[] = [
+  { label: "Hide images", prompt: "Hide all images on this page." },
+  { label: "Bigger text", prompt: "Make the body text larger and easier to read." },
+  { label: "Dark theme", prompt: "Give the page a clean dark theme." },
+  { label: "Summarize", prompt: "Summarize this page." },
+];
+
+let suggestPort: chrome.runtime.Port | null = null;
+let suggestSeq = 0;
+let suggestDebounce: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSuggestions(): void {
+  clearTimeout(suggestDebounce);
+  suggestDebounce = setTimeout(requestSuggestions, 400);
+}
+
+function requestSuggestions(): void {
+  const seq = ++suggestSeq;
+  // Show the built-in defaults with a loading animation until the page-aware
+  // suggestions are generated, then replace them.
+  renderSuggestions(DEFAULT_SUGGESTIONS);
+  appendSuggestLoading();
+  suggestPort?.disconnect();
+  const port = chrome.runtime.connect({ name: "augment" });
+  suggestPort = port;
+  port.onMessage.addListener((msg: SwToPanel) => {
+    if (msg.type !== "SUGGESTIONS") return;
+    if (seq === suggestSeq) {
+      renderSuggestions(msg.suggestions.length ? msg.suggestions : DEFAULT_SUGGESTIONS);
+    }
+    port.disconnect();
+  });
+  port.onDisconnect.addListener(() => {
+    if (suggestPort === port) suggestPort = null;
+  });
+  port.postMessage({ type: "SUGGEST" });
+}
+
+function renderSuggestions(suggestions: Suggestion[]): void {
+  els.examples.replaceChildren();
+  for (const s of suggestions) {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.dataset.prompt = s.prompt;
+    chip.title = s.prompt;
+    chip.textContent = s.label;
+    els.examples.appendChild(chip);
+  }
+}
+
+function appendSuggestLoading(): void {
+  const loading = document.createElement("div");
+  loading.className = "suggest-loading";
+  loading.innerHTML =
+    '<span class="thinking-dots"><span></span><span></span><span></span></span>';
+  els.examples.appendChild(loading);
 }
 
 function syncProviderUi(): void {
@@ -126,6 +192,7 @@ function onRun(): void {
   }
   setBusy(true);
   addLog(`You: ${prompt}`, "status");
+  showThinking();
   send({ type: "RUN_AUGMENT", prompt });
 }
 
@@ -204,6 +271,25 @@ function setBusy(value: boolean): void {
   busy = value;
   els.run.disabled = value;
   els.run.textContent = value ? "Working…" : "Augment page";
+  if (!value) hideThinking();
+}
+
+let thinkingEl: HTMLElement | null = null;
+
+function showThinking(): void {
+  if (thinkingEl) return;
+  thinkingEl = document.createElement("div");
+  thinkingEl.className = "log-entry status thinking";
+  thinkingEl.innerHTML =
+    '<span class="thinking-text">Augment is thinking</span>' +
+    '<span class="thinking-dots"><span></span><span></span><span></span></span>';
+  els.log.appendChild(thinkingEl);
+  els.log.scrollTop = els.log.scrollHeight;
+}
+
+function hideThinking(): void {
+  thinkingEl?.remove();
+  thinkingEl = null;
 }
 
 function clearLog(): void {
@@ -215,5 +301,7 @@ function addLog(text: string, kind: "status" | "ok" | "error" | "refused"): void
   entry.className = `log-entry ${kind}`;
   entry.textContent = text;
   els.log.appendChild(entry);
+  // Keep the thinking indicator pinned to the bottom while it is visible.
+  if (thinkingEl) els.log.appendChild(thinkingEl);
   els.log.scrollTop = els.log.scrollHeight;
 }

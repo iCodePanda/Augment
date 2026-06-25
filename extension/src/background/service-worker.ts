@@ -3,8 +3,8 @@
 // over a long-lived Port, which both streams progress and keeps the worker alive for
 // the duration of a request.
 
-import { loadApiKey, loadSettings } from "../shared/settings";
-import { buildSystemPrompt, buildUserPrompt } from "../shared/prompt";
+import { loadApiKey, loadSettings, fastModelSettings } from "../shared/settings";
+import { buildSystemPrompt, buildUserPrompt, buildSuggestSystemPrompt, buildSuggestUserPrompt, parseSuggestions } from "../shared/prompt";
 import { generateCompletion } from "../shared/llm/gateway";
 import { getModelContextLimit } from "../shared/llm/gateway";
 import type { ChatMessage } from "../shared/llm/gateway";
@@ -28,6 +28,8 @@ chrome.runtime.onConnect.addListener((port) => {
       runAugment(port, msg.prompt).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
     } else if (msg?.type === "TOGGLE") {
       togglePage(msg.enabled).catch(() => {});
+    } else if (msg?.type === "SUGGEST") {
+      suggestPrompts(port).catch(() => post(port, { type: "SUGGESTIONS", suggestions: [] }));
     } else if (msg?.type === "RESET") {
       resetPage(port).catch((e) => post(port, { type: "ERROR", message: errMsg(e) }));
     }
@@ -150,6 +152,51 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     appliedCount: applied.appliedCount,
     errors: applied.errors,
   });
+}
+
+// Generate page-aware prompt suggestions using the fastest model. Best-effort: any failure
+// posts an empty list so the panel quietly falls back to its built-in defaults.
+async function suggestPrompts(port: chrome.runtime.Port): Promise<void> {
+  const tab = await getActiveTab();
+  if (!tab?.id || isRestricted(tab.url)) {
+    post(port, { type: "SUGGESTIONS", suggestions: [] });
+    return;
+  }
+
+  const apiKey = await loadApiKey();
+  if (!apiKey) {
+    post(port, { type: "SUGGESTIONS", suggestions: [] });
+    return;
+  }
+
+  const settings = await loadSettings();
+  const fast = fastModelSettings(settings);
+
+  await ensureContentScript(tab.id);
+  // A trimmed outline is plenty for suggestions and keeps the fast call cheap.
+  const maxChars = Math.min(settings.maxOutlineChars ?? 60000, 12000);
+  const extract = (await sendToTab(tab.id, { type: "EXTRACT_DOM", maxChars })) as ExtractResult | undefined;
+  if (!extract?.ok) {
+    post(port, { type: "SUGGESTIONS", suggestions: [] });
+    return;
+  }
+
+  const system = buildSuggestSystemPrompt();
+  const user = buildSuggestUserPrompt({
+    title: extract.title || tab.title || "",
+    url: extract.url || tab.url || "",
+    domOutline: extract.html,
+  });
+
+  const stopKeepAlive = startKeepAlive();
+  let completion;
+  try {
+    completion = await generateCompletion(fast, apiKey, { system, user, searchEnabled: false });
+  } finally {
+    stopKeepAlive();
+  }
+
+  post(port, { type: "SUGGESTIONS", suggestions: parseSuggestions(completion.content) });
 }
 
 async function resetPage(port: chrome.runtime.Port): Promise<void> {

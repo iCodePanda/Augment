@@ -5,6 +5,7 @@ import type { AugmentationPlan } from "./plan";
 export type PanelToSw =
   | { type: "RUN_AUGMENT"; prompt: string }
   | { type: "TOGGLE"; enabled: boolean }
+  | { type: "SUGGEST" }
   | { type: "RESET" };
 
 export type SwToPanel =
@@ -12,8 +13,17 @@ export type SwToPanel =
   | { type: "DONE"; summary: string; appliedCount: number; errors?: string[] }
   | { type: "ANSWER"; summary: string; answer: string }
   | { type: "META"; meta: DomMeta }
+  | { type: "SUGGESTIONS"; suggestions: Suggestion[] }
   | { type: "REFUSED"; reason: string }
   | { type: "ERROR"; message: string };
+
+/** A page-aware prompt suggestion shown as a clickable chip in the side panel. */
+export interface Suggestion {
+  /** Short button label (a few words). */
+  label: string;
+  /** The full prompt inserted into the input when the chip is clicked. */
+  prompt: string;
+}
 
 // ---- Messages: Service Worker <-> Content Script (one-shot sendMessage) ----
 

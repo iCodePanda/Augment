@@ -52,6 +52,17 @@ export function providerForModel(model: string): string {
   return MODELS.find((m) => m.id === model)?.llmProvider ?? DEFAULT_SETTINGS.llmProvider ?? "openai";
 }
 
+/** A cheap, fast settings variant for lightweight tasks (e.g. generating prompt suggestions).
+ *  Keeps the user's provider/base URL but forces the fastest available model. */
+export function fastModelSettings(settings: Settings): Settings {
+  // OpenAI-compatible endpoints can't route to Claude, so use OpenAI's fast model there.
+  if (settings.provider === "openai") {
+    return { ...settings, model: "gpt-4o-mini", llmProvider: "openai" };
+  }
+  // Backboard and Anthropic both support Claude Haiku 4.5 (fast).
+  return { ...settings, model: "claude-haiku-4-5-20251001", llmProvider: "anthropic" };
+}
+
 // Build-time defaults injected from the repo-root .env (see build.mjs). This includes the
 // API key, so the key is read from .env at build time rather than entered in the UI.
 declare const __AUGMENT_ENV__: Record<string, string> | undefined;

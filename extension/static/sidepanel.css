@@ -16,6 +16,35 @@
   box-sizing: border-box;
 }
 
+/* Dark-themed scrollbars to match the panel background. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+  border: 2px solid var(--bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--panel-2);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -23,7 +52,8 @@ body {
   font-size: 14px;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .app-header {
@@ -72,6 +102,9 @@ body {
   padding: 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  max-height: 70vh;
+  overflow-y: auto;
 }
 
 .settings.hidden {
@@ -127,12 +160,46 @@ textarea:focus {
   gap: 12px;
   padding: 14px;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The prompt/examples/actions stay fixed; only the log scrolls. */
+.examples,
+.main > .field,
+.actions {
+  flex-shrink: 0;
 }
 
 .examples {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.examples-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.examples-title {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.suggest-loading {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+}
+
+.suggest-loading .thinking-dots span {
+  background: var(--accent);
 }
 
 .chip {
@@ -198,6 +265,9 @@ textarea:focus {
   gap: 6px;
   font-size: 13px;
   margin-top: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .log-entry {
@@ -225,6 +295,49 @@ textarea:focus {
   border-color: #b58900;
 }
 
+/* Animated "thinking" indicator shown while the LLM request is in flight. */
+.log-entry.thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-color: var(--accent);
+  color: var(--muted);
+}
+
+.thinking-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.thinking-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: thinking-bounce 1.2s infinite ease-in-out both;
+}
+
+.thinking-dots span:nth-child(1) {
+  animation-delay: -0.24s;
+}
+
+.thinking-dots span:nth-child(2) {
+  animation-delay: -0.12s;
+}
+
+@keyframes thinking-bounce {
+  0%,
+  80%,
+  100% {
+    transform: scale(0.5);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -241,6 +354,7 @@ textarea:focus {
   margin-top: 12px;
   font-size: 12px;
   color: var(--muted);
+  flex-shrink: 0;
 }
 
 .toggle-label {
