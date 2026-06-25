@@ -67,6 +67,57 @@ body {
   background: var(--bg);
 }
 
+/* Indeterminate progress bar shown under the header while a request is running. */
+.progress {
+  height: 2px;
+  background: var(--border);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.progress.hidden {
+  display: none;
+}
+
+.progress-bar {
+  height: 100%;
+  width: 40%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: progress-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+/* Inline spinner inside the Run button while busy. */
+.btn-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -88,11 +139,16 @@ body {
   cursor: pointer;
   border-radius: 8px;
   padding: 4px 8px;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
 }
 
 .icon-btn:hover {
   background: var(--panel-2);
   color: var(--text);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
 }
 
 .settings {
@@ -105,10 +161,18 @@ body {
   flex-shrink: 0;
   max-height: 70vh;
   overflow-y: auto;
+  transition: max-height 0.3s ease, opacity 0.25s ease, padding 0.3s ease,
+    border-bottom-color 0.3s ease;
 }
 
 .settings.hidden {
-  display: none;
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  overflow: hidden;
+  border-bottom-color: transparent;
+  pointer-events: none;
 }
 
 .settings-divider {
@@ -148,6 +212,25 @@ textarea:focus {
   border-color: var(--accent);
 }
 
+/* Auto-growing prompt: height is managed in JS; no manual resize handle. */
+#prompt {
+  resize: none;
+  overflow-y: auto;
+  max-height: 160px;
+}
+
+/* Consistent accent focus ring for keyboard navigation across all controls. */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.btn:focus-visible,
+.chip:focus-visible,
+.icon-btn:focus-visible,
+.toggle-label:focus-within .toggle-slider {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .hint {
   margin: 0;
   color: var(--muted);
@@ -175,6 +258,11 @@ textarea:focus {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  transition: opacity 0.2s ease;
+}
+
+.examples.fading {
+  opacity: 0;
 }
 
 .examples-bar {
@@ -190,6 +278,34 @@ textarea:focus {
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.2px;
+}
+
+/* Badge that appears once page-aware (AI) suggestions replace the defaults. */
+.tailored-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: rgba(31, 111, 235, 0.12);
+  border: 1px solid rgba(31, 111, 235, 0.35);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  animation: badge-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tailored-badge.hidden {
+  display: none;
+}
+
+@keyframes badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .suggest-loading {
@@ -210,10 +326,35 @@ textarea:focus {
   padding: 5px 10px;
   font-size: 12px;
   cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
 }
 
 .chip:hover {
   border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.chip:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+/* Staggered entrance for freshly generated suggestions (delay set per-chip in JS). */
+.chip-enter {
+  opacity: 0;
+  animation: chip-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .actions {
@@ -230,6 +371,18 @@ textarea:focus {
   cursor: pointer;
   color: var(--text);
   background: var(--panel-2);
+  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  box-shadow: none;
 }
 
 .btn:disabled {
@@ -270,6 +423,15 @@ textarea:focus {
   overflow-y: auto;
 }
 
+/* Friendly placeholder shown before any results exist. */
+.log:empty::before {
+  content: "Your augmentations and answers will appear here.";
+  color: var(--muted);
+  opacity: 0.7;
+  font-size: 13px;
+  padding: 10px 2px;
+}
+
 .log-entry {
   padding: 8px 10px;
   border-radius: 8px;
@@ -277,6 +439,18 @@ textarea:focus {
   border: 1px solid var(--border);
   white-space: pre-wrap;
   word-break: break-word;
+  animation: log-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes log-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .log-entry.status {
@@ -416,4 +590,69 @@ textarea:focus {
   font-size: 11px;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+
+/* Transient confirmation toast (e.g. "Settings saved"). */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translate(-50%, 12px);
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  z-index: 10;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Respect users who prefer reduced motion: drop decorative entrance/hover motion.
+   Functional loading indicators (spinner, progress bar, dots) are kept so state stays clear. */
+@media (prefers-reduced-motion: reduce) {
+  .chip-enter,
+  .log-entry,
+  .tailored-badge {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .examples {
+    transition: none !important;
+  }
+
+  .btn,
+  .chip,
+  .icon-btn,
+  .settings {
+    transition: none !important;
+  }
+
+  .toast {
+    transition: opacity 0.2s ease !important;
+  }
+
+  .toast.show {
+    transform: translate(-50%, 0) !important;
+  }
+
+  .btn:hover:not(:disabled),
+  .chip:hover,
+  .btn:active:not(:disabled),
+  .chip:active,
+  .icon-btn:active {
+    transform: none !important;
+    box-shadow: none !important;
+  }
 }

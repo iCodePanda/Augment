@@ -30,10 +30,13 @@ const els = {
   maxOutlineChars: $<HTMLInputElement>("maxOutlineChars"),
   saveSettings: $<HTMLButtonElement>("save-settings"),
   examples: $("examples"),
+  tailoredBadge: $("tailored-badge"),
   prompt: $<HTMLTextAreaElement>("prompt"),
   run: $<HTMLButtonElement>("run"),
   toggle: $<HTMLInputElement>("toggle"),
   log: $("log"),
+  toast: $("toast"),
+  progress: $("progress"),
   debugContent: $("debug-content"),
 };
 
@@ -66,12 +69,14 @@ async function init(): Promise<void> {
       onRun();
     }
   });
+  els.prompt.addEventListener("input", autoGrowPrompt);
   els.examples.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
     const prompt = target.dataset.prompt;
     if (prompt) {
       els.prompt.value = prompt;
       els.prompt.focus();
+      autoGrowPrompt();
     }
   });
   // Refresh suggestions when the user switches tabs or a page finishes loading.
@@ -80,6 +85,22 @@ async function init(): Promise<void> {
     if (info.status === "complete" && tab.active) scheduleSuggestions();
   });
   requestSuggestions();
+}
+
+/** Grow the prompt textarea to fit its content, up to a max height (then it scrolls). */
+function autoGrowPrompt(): void {
+  els.prompt.style.height = "auto";
+  els.prompt.style.height = `${Math.min(els.prompt.scrollHeight, 160)}px`;
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Show a brief confirmation toast at the bottom of the panel. */
+function showToast(message: string): void {
+  els.toast.textContent = message;
+  els.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
 }
 
 // ---- Page-aware suggestions ----
@@ -104,6 +125,7 @@ function requestSuggestions(): void {
   const seq = ++suggestSeq;
   // Show the built-in defaults with a loading animation until the page-aware
   // suggestions are generated, then replace them.
+  els.tailoredBadge.classList.add("hidden");
   renderSuggestions(DEFAULT_SUGGESTIONS);
   appendSuggestLoading();
   suggestPort?.disconnect();
@@ -112,7 +134,8 @@ function requestSuggestions(): void {
   port.onMessage.addListener((msg: SwToPanel) => {
     if (msg.type !== "SUGGESTIONS") return;
     if (seq === suggestSeq) {
-      renderSuggestions(msg.suggestions.length ? msg.suggestions : DEFAULT_SUGGESTIONS);
+      const tailored = msg.suggestions.length > 0;
+      swapSuggestions(tailored ? msg.suggestions : DEFAULT_SUGGESTIONS, tailored);
     }
     port.disconnect();
   });
@@ -122,16 +145,27 @@ function requestSuggestions(): void {
   port.postMessage({ type: "SUGGEST" });
 }
 
-function renderSuggestions(suggestions: Suggestion[]): void {
+/** Cross-fade the current chips/loader out, then animate the new suggestions in. */
+function swapSuggestions(suggestions: Suggestion[], tailored: boolean): void {
+  els.examples.classList.add("fading");
+  setTimeout(() => {
+    renderSuggestions(suggestions, true);
+    els.examples.classList.remove("fading");
+    els.tailoredBadge.classList.toggle("hidden", !tailored);
+  }, 220);
+}
+
+function renderSuggestions(suggestions: Suggestion[], animate = false): void {
   els.examples.replaceChildren();
-  for (const s of suggestions) {
+  suggestions.forEach((s, i) => {
     const chip = document.createElement("button");
-    chip.className = "chip";
+    chip.className = animate ? "chip chip-enter" : "chip";
+    if (animate) chip.style.animationDelay = `${i * 130}ms`;
     chip.dataset.prompt = s.prompt;
     chip.title = s.prompt;
     chip.textContent = s.label;
     els.examples.appendChild(chip);
-  }
+  });
 }
 
 function appendSuggestLoading(): void {
@@ -179,7 +213,7 @@ async function onSaveSettings(): Promise<void> {
     maxOutlineChars: parseInt(els.maxOutlineChars.value, 10) || 60000,
   };
   await saveSettings(settings);
-  addLog("Settings saved.", "ok");
+  showToast("Settings saved");
   els.settings.classList.add("hidden");
 }
 
@@ -270,7 +304,8 @@ function finish(port: chrome.runtime.Port): void {
 function setBusy(value: boolean): void {
   busy = value;
   els.run.disabled = value;
-  els.run.textContent = value ? "Working…" : "Augment page";
+  els.run.innerHTML = value ? '<span class="btn-spinner"></span>Working…' : "Augment page";
+  els.progress.classList.toggle("hidden", !value);
   if (!value) hideThinking();
 }
 
