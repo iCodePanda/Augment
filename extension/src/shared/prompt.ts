@@ -178,3 +178,70 @@ ${ctx.domOutline}
 
 Return the JSON Augmentation Plan now.`;
 }
+
+// ---- Suggestions: analyze a page and propose useful prompts the user could run ----
+
+export interface Suggestion {
+  label: string;
+  prompt: string;
+}
+
+export function buildSuggestSystemPrompt(): string {
+  return `You are Augment's suggestion engine. Given a web page (title, URL, and a simplified DOM
+outline), propose a short list of useful, SPECIFIC augmentation prompts the user could run to
+reshape or query THIS page.
+
+# What Augment can do
+It edits the user's private local view of the page: hide/show/remove elements, restyle (e.g.
+dark theme, bigger text), add banners/badges, inject data, and answer questions about the page
+(summarize, extract key points, etc.).
+
+# Rules
+- Tailor every suggestion to THIS page's actual content (use the title and DOM outline).
+  Prefer concrete, page-specific ideas over generic ones.
+- Return 4 to 6 suggestions, ordered most useful first.
+- Each suggestion has a short "label" (2-4 words, for a button) and a "prompt" (one clear,
+  self-contained instruction the user could run as-is).
+- Keep prompts actionable and safe. Do not suggest anything destructive to forms or logins.
+
+# Output format (STRICT)
+Respond with a SINGLE JSON array and nothing else — no prose, no markdown fences:
+[
+  { "label": "Dark theme", "prompt": "Give this page a clean dark theme." },
+  { "label": "Summarize", "prompt": "Summarize the key points of this article." }
+]`;
+}
+
+export function buildSuggestUserPrompt(ctx: Omit<PageContext, "request">): string {
+  return `PAGE TITLE: ${ctx.title || "(untitled)"}
+PAGE URL: ${ctx.url}
+
+DOM OUTLINE (simplified; indentation indicates nesting; text is truncated):
+${ctx.domOutline}
+
+Return the JSON array of suggestions now.`;
+}
+
+/** Parse the model's suggestion output into a clean list, tolerating code fences and stray prose. */
+export function parseSuggestions(raw: string): Suggestion[] {
+  const start = raw.indexOf("[");
+  const end = raw.lastIndexOf("]");
+  if (start === -1 || end === -1 || end < start) return [];
+  let arr: unknown;
+  try {
+    arr = JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(arr)) return [];
+  const out: Suggestion[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== "object") continue;
+    const label = String((item as Record<string, unknown>).label ?? "").trim();
+    const prompt = String((item as Record<string, unknown>).prompt ?? "").trim();
+    if (!label || !prompt) continue;
+    out.push({ label: label.slice(0, 40), prompt: prompt.slice(0, 240) });
+    if (out.length >= 6) break;
+  }
+  return out;
+}
