@@ -65,6 +65,11 @@ const DEMOS: { title: string; website: string; prompt: string }[] = [
       "https://www.sixt.com/betafunnel/#/offerlist?zen_pu_location=f00a95eb-1345-4f95-a8b4-9a3b0e8ba201&zen_do_location=f00a95eb-1345-4f95-a8b4-9a3b0e8ba201&zen_pu_title=Miami%20Int%20Airport&zen_do_title=Miami%20Int%20Airport&zen_pu_time=2026-07-11T12%3A00&zen_do_time=2026-07-12T12%3A00&zen_pu_branch_id=BRANCH%3A4&zen_do_branch_id=BRANCH%3A4&zen_offer_matrix_id=cd8c3f6a-5806-45ee-8919-5c1a5dd26784&zen_vehicle_type=car&zen_pickup_country_code=US&zen_resident_country_required=false&zen_point_of_sale=US&zen_filters=%7B%22group_type%22%3A%5B%5D%2C%22special_rentals%22%3A%5B%5D%2C%22features%22%3A%5B%5D%2C%22passengers_count%22%3A%5B%5D%2C%22bags_count%22%3A%5B%5D%2C%22minimum_driver_age%22%3A%5B%5D%7D&zen_order_is_ascending=false&zen_order_by=",
     prompt: "Let me compare these cars — add a button to each car so I can build a side-by-side compare list.",
   },
+  {
+    title: "Remove ads",
+    website: "https://jujutsu-kaisen.fandom.com/wiki/Satoru_Gojo",
+    prompt: "Remove the advertisements from this page",
+  },
 ];
 
 void init();

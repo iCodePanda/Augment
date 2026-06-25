@@ -95,5 +95,6 @@ export async function saveSettings(settings: Settings): Promise<void> {
 }
 
 export async function loadApiKey(): Promise<string> {
+  console.log(envValues().AUGMENT_API_KEY)
   return envValues().AUGMENT_API_KEY ?? "";
 }

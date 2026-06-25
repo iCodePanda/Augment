@@ -59,7 +59,15 @@ function copyStatic() {
   for (const name of readdirSync(staticDir)) {
     const src = join(staticDir, name);
     const dest = join(distDir, name);
-    cpSync(src, dest, { recursive: statSync(src).isDirectory() });
+    try {
+      cpSync(src, dest, { recursive: statSync(src).isDirectory() });
+    } catch (err) {
+      if (watchMode && (err?.code === "EIO" || err?.code === "EPERM" || err?.code === "EBUSY")) {
+        console.warn(`skipped locked static asset: ${name}`);
+        continue;
+      }
+      throw err;
+    }
   }
   console.log("copied static assets");
 }
