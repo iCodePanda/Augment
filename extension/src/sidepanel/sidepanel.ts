@@ -55,8 +55,15 @@ const DEMOS: { title: string; website: string; prompt: string }[] = [
   },
   {
     title: "Car rental MPG",
-    website: "https://www.sixt.com/",
+    website:
+      "https://www.sixt.com/betafunnel/#/offerlist?zen_pu_location=f00a95eb-1345-4f95-a8b4-9a3b0e8ba201&zen_do_location=f00a95eb-1345-4f95-a8b4-9a3b0e8ba201&zen_pu_title=Miami%20Int%20Airport&zen_do_title=Miami%20Int%20Airport&zen_pu_time=2026-07-11T12%3A00&zen_do_time=2026-07-12T12%3A00&zen_pu_branch_id=BRANCH%3A4&zen_do_branch_id=BRANCH%3A4&zen_offer_matrix_id=cd8c3f6a-5806-45ee-8919-5c1a5dd26784&zen_vehicle_type=car&zen_pickup_country_code=US&zen_resident_country_required=false&zen_point_of_sale=US&zen_filters=%7B%22group_type%22%3A%5B%5D%2C%22special_rentals%22%3A%5B%5D%2C%22features%22%3A%5B%5D%2C%22passengers_count%22%3A%5B%5D%2C%22bags_count%22%3A%5B%5D%2C%22minimum_driver_age%22%3A%5B%5D%7D&zen_order_is_ascending=false&zen_order_by=",
     prompt: "Show me the fuel economy for all the cars on this page. Add the info to each car card on the page",
+  },
+  {
+    title: "Compare cars",
+    website:
+      "https://www.sixt.com/betafunnel/#/offerlist?zen_pu_location=f00a95eb-1345-4f95-a8b4-9a3b0e8ba201&zen_do_location=f00a95eb-1345-4f95-a8b4-9a3b0e8ba201&zen_pu_title=Miami%20Int%20Airport&zen_do_title=Miami%20Int%20Airport&zen_pu_time=2026-07-11T12%3A00&zen_do_time=2026-07-12T12%3A00&zen_pu_branch_id=BRANCH%3A4&zen_do_branch_id=BRANCH%3A4&zen_offer_matrix_id=cd8c3f6a-5806-45ee-8919-5c1a5dd26784&zen_vehicle_type=car&zen_pickup_country_code=US&zen_resident_country_required=false&zen_point_of_sale=US&zen_filters=%7B%22group_type%22%3A%5B%5D%2C%22special_rentals%22%3A%5B%5D%2C%22features%22%3A%5B%5D%2C%22passengers_count%22%3A%5B%5D%2C%22bags_count%22%3A%5B%5D%2C%22minimum_driver_age%22%3A%5B%5D%7D&zen_order_is_ascending=false&zen_order_by=",
+    prompt: "Let me compare these cars — add a button to each car so I can build a side-by-side compare list.",
   },
   {
     title: "Remove ads",
@@ -143,24 +150,33 @@ function showToast(message: string): void {
 function renderDemos(): void {
   els.demoItems.replaceChildren();
   DEMOS.forEach((demo) => {
-    const item = document.createElement("button");
+    const item = document.createElement("div");
     item.className = "demo-item";
-    item.setAttribute("role", "menuitem");
+
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "demo-item-main";
+    main.title = "Apply this prompt to the current page";
 
     const title = document.createElement("span");
     title.className = "demo-item-title";
     title.textContent = demo.title;
 
-    const site = document.createElement("span");
-    site.className = "demo-item-site";
-    site.textContent = demo.website;
-
     const prompt = document.createElement("span");
     prompt.className = "demo-item-prompt";
     prompt.textContent = demo.prompt;
 
-    item.append(title, site, prompt);
-    item.addEventListener("click", () => runDemo(demo));
+    main.append(title, prompt);
+    main.addEventListener("click", () => applyDemo(demo));
+
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "demo-item-copy";
+    copy.textContent = "Copy URL";
+    copy.title = demo.website;
+    copy.addEventListener("click", () => void copyDemoUrl(demo));
+
+    item.append(main, copy);
     els.demoItems.appendChild(item);
   });
 }
@@ -180,16 +196,22 @@ function closeDemoList(): void {
   els.demoFab.setAttribute("aria-expanded", "false");
 }
 
-/** Load the demo's website in the active tab and pre-fill its prompt. */
-function runDemo(demo: { title: string; website: string; prompt: string }): void {
+/** Fill the prompt with the demo's prompt and run it on the CURRENT page (no navigation). */
+function applyDemo(demo: { title: string; website: string; prompt: string }): void {
   els.prompt.value = demo.prompt;
   autoGrowPrompt();
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    const tabId = tabs[0]?.id;
-    if (tabId !== undefined) chrome.tabs.update(tabId, { url: demo.website });
-  });
   closeDemoList();
-  showToast(`Loaded demo: ${demo.title}`);
+  onRun();
+}
+
+/** Copy the demo's page URL to the clipboard so the user can open it themselves. */
+async function copyDemoUrl(demo: { title: string; website: string; prompt: string }): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(demo.website);
+    showToast("URL copied to clipboard");
+  } catch {
+    showToast("Couldn't copy URL");
+  }
 }
 
 // ---- Page-aware suggestions ----

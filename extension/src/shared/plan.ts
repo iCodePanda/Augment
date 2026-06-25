@@ -67,6 +67,39 @@ export interface RemoveClassOp {
   all?: boolean;
 }
 
+/** A single value read from each collected item (e.g. its name, price, MPG). */
+export interface CollectField {
+  /** Human-readable label shown in the panel (e.g. "Price", "MPG"). Optional for the titleField. */
+  label?: string;
+  /** CSS selector relative to each item to read from. Omit to use the item element itself. */
+  selector?: string;
+  /** Read this attribute instead of the element's text (e.g. "src", "href"). */
+  attr?: string;
+}
+
+/**
+ * Interactive primitive (Milestone 4): make a set of repeated items (cards, rows, listings)
+ * selectable. The runtime injects an "add" button on each item and a floating panel; clicking
+ * an item adds its extracted fields to the panel (e.g. a side-by-side car compare list or a
+ * running grocery list). The model only supplies selectors/labels — all behavior lives in the
+ * trusted runtime, never in model-authored code.
+ */
+export interface CollectOp {
+  op: "collect";
+  /** Selector for the repeating items to make collectable (e.g. each car card). */
+  itemSelector: string;
+  /** Field used as each item's title/name in the panel. */
+  titleField: CollectField;
+  /** Additional fields shown per item (price, MPG, specs, …). */
+  fields?: CollectField[];
+  /** Heading shown on the floating panel (e.g. "Compare cars"). */
+  panelTitle: string;
+  /** Layout: "compare" = side-by-side columns; "list" = simple stacked list. Default "compare". */
+  mode?: "compare" | "list";
+  /** Label for the per-item action button (default "Compare" / "Add" based on mode). */
+  buttonLabel?: string;
+}
+
 export type Op =
   | InsertCssOp
   | SetStyleOp
@@ -76,7 +109,8 @@ export type Op =
   | SetTextOp
   | AppendHtmlOp
   | AddClassOp
-  | RemoveClassOp;
+  | RemoveClassOp
+  | CollectOp;
 
 export interface AugmentationPlan {
   version: 1;
@@ -101,6 +135,7 @@ export const OP_NAMES = [
   "appendHTML",
   "addClass",
   "removeClass",
+  "collect",
 ] as const;
 
 type ValidationResult =
@@ -115,12 +150,20 @@ function isStringRecord(v: unknown): v is Record<string, string> {
   return isObject(v) && Object.values(v).every((x) => typeof x === "string");
 }
 
+function isCollectField(v: unknown): boolean {
+  if (!isObject(v)) return false;
+  if (v.label !== undefined && typeof v.label !== "string") return false;
+  if (v.selector !== undefined && typeof v.selector !== "string") return false;
+  if (v.attr !== undefined && typeof v.attr !== "string") return false;
+  return true;
+}
+
 function validateOp(value: unknown, index: number): string | null {
   if (!isObject(value)) return `ops[${index}] is not an object`;
   const op = value.op;
   if (typeof op !== "string") return `ops[${index}].op is missing`;
 
-  const needsSelector = op !== "insertCSS";
+  const needsSelector = op !== "insertCSS" && op !== "collect";
   if (needsSelector && typeof value.selector !== "string") {
     return `ops[${index}] (${op}) requires a string "selector"`;
   }
@@ -144,6 +187,18 @@ function validateOp(value: unknown, index: number): string | null {
         return `ops[${index}] ${op} requires "classes" (string array)`;
       }
       return null;
+    case "collect": {
+      if (typeof value.itemSelector !== "string") return `ops[${index}] collect requires "itemSelector"`;
+      if (typeof value.panelTitle !== "string") return `ops[${index}] collect requires "panelTitle"`;
+      if (!isCollectField(value.titleField)) return `ops[${index}] collect requires a "titleField" (object with an optional selector/attr)`;
+      if (value.fields !== undefined && (!Array.isArray(value.fields) || !value.fields.every(isCollectField))) {
+        return `ops[${index}] collect "fields" must be an array of { label, selector } objects`;
+      }
+      if (value.mode !== undefined && value.mode !== "compare" && value.mode !== "list") {
+        return `ops[${index}] collect "mode" must be "compare" or "list"`;
+      }
+      return null;
+    }
     case "hide":
     case "show":
     case "remove":

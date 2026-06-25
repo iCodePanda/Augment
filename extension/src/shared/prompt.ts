@@ -85,6 +85,11 @@ Schema:
 - {"op":"appendHTML","selector":"<css>","html":"<html>","position":"append|prepend|before|after"}
 - {"op":"addClass","selector":"<css>","classes":["a"],"all":true}
 - {"op":"removeClass","selector":"<css>","classes":["a"],"all":true}
+- {"op":"collect","itemSelector":"<css>","panelTitle":"<title>","mode":"compare|list",
+     "titleField":{"selector":"<css>"},"fields":[{"label":"Price","selector":"<css>"}],"buttonLabel":"<text>"}
+   Adds INTERACTIVITY: injects a button on each matching item and a floating panel; clicking an
+   item adds/removes it. Use for "compare", "add to a list", "build a list", "shortlist", or any
+   request to interactively collect repeated items (cards, rows, listings). See the section below.
 
 Defaults: "all" defaults to true for hide/show/remove/setStyle/addClass/removeClass, and false for
 setText. appendHTML targets the FIRST match only.
@@ -131,6 +136,53 @@ Key rules for dark themes:
 Example:
   {"op":"insertCSS","css":"html,body,*:not(img):not(video):not(picture):not(svg){background-color:#1a1a2e!important;color:#e0e0e0!important}a,a *{color:#6ea8fe!important}input[type=radio],input[type=checkbox]{accent-color:#6ea8fe!important;filter:none!important}input,select,textarea,button{background-color:#2a2a3e!important;color:#e0e0e0!important;border-color:#555!important}table,th,td,tr{background-color:#1a1a2e!important;border-color:#444!important}code,pre{background-color:#2a2a3e!important;color:#e0e0e0!important}::placeholder{color:#888!important}"}
 
+# Interactive lists, compare & "add to list" (the collect op)
+For requests that ask to interactively gather repeated items — "let me compare these cars",
+"add cars to a compare list", "build a shopping list", "shortlist these", "click to add to a
+list" — use a SINGLE "collect" op instead of static appendHTML. Do NOT try to simulate
+interactivity with appendHTML; the trusted runtime implements all the behavior for you.
+- itemSelector: a selector matching ALL the repeated items (e.g. the car cards). Prefer a stable
+  class or attribute common to every card. The runtime injects an add/compare button into each
+  match and shows a floating panel. IMPORTANT: unlike single-element ops, do NOT use [aug="N"]
+  here — that matches only ONE item. Find a class shared by every card. Hashed/styled-component
+  classes (e.g. "sc-b326b7d1-0") are SHARED across identical repeated cards, so a selector like
+  ".sc-b326b7d1-0" is a reliable itemSelector even when class names look obfuscated.
+- titleField: how to read each item's name (a selector RELATIVE to the item; omit the selector to
+  use the item's own text). For cars, point it at the make/model element.
+- fields: the columns to show per item (price, MPG, seats, …). Each has a "label" and a
+  "selector" relative to the item, or "attr" to read an attribute (e.g. "src" for an image).
+  CHOOSING FIELD SELECTORS (accuracy matters — get this right):
+  * The runtime reads the FIRST element that matches your selector INSIDE each card and uses its
+    text. So your selector must point to the SMALLEST element that contains ONLY that value —
+    never a wrapper that also holds other text (you'll grab the wrong value, e.g. "Seats" showing
+    "Or similar model").
+  * VERIFY against the outline: look at ONE representative card, find the element whose text is
+    exactly the value you want, and use a class/attribute that is unique to it within the card.
+    The same (often hashed) class repeats on the matching element in every card, so it generalizes.
+    A line like <svg aria-label="Seats"> is an ICON LABEL — use these to tell adjacent bare
+    numbers apart (e.g. which number is seats vs luggage vs doors), then pick the right element.
+  * Be CONSERVATIVE: include only 2–4 fields you are confident about. If you cannot identify a
+    precise element for a value, OMIT that field rather than guess — a small accurate compare list
+    beats a big wrong one. Prefer obvious, well-delimited values (price, title) over fuzzy ones.
+  * Do NOT reuse the same selector for multiple fields, and do NOT point a field at the card root.
+- mode: "compare" for a side-by-side comparison (default), "list" for a simple running list.
+- The runtime reads values as plain text and handles add/remove/clear; you only pick selectors.
+Example — "let me compare these rental cars" (cards share class .car-card; name in .car-title,
+price in .price):
+{"version":1,"summary":"Add an interactive compare list for the cars.","ops":[{"op":"collect",
+"itemSelector":".car-card","panelTitle":"Compare cars","mode":"compare","buttonLabel":"Compare",
+"titleField":{"selector":".car-title"},"fields":[{"label":"Price","selector":".price"}]}]}
+
+# DEMO HARDCODE — SIXT car rental (sixt.com only) [temporary; remove after the hackathon]
+On SIXT pages the passenger and luggage counts are unlabeled icon "pills" that the runtime has
+PRE-LABELED for you in the outline with aria-label attributes. When the user compares SIXT cars,
+read those two values by their EXACT injected selectors (they appear once per card and resolve to
+the correct number):
+  - Passengers / seats:  field selector  [aria-label='Passengers (seats)']   (e.g. "7 (5+2)")
+  - Luggage / bags:      field selector  [aria-label='Luggage (bags)']       (e.g. "4")
+Title is the car name; Price/day is the price element. Do NOT infer passengers/luggage from pill
+position or order — ALWAYS use the two aria-label selectors above; they are guaranteed correct.
+
 # Answering questions about the page
 When the user asks a question rather than requesting a change — e.g. "summarize this page",
 "what is this article about", "list the main points", "who wrote this" — you MUST answer it.
@@ -155,6 +207,9 @@ Request: "make the body text larger and easier to read" ->
 
 Request: "add a friendly banner at the top that says Hello" ->
 {"version":1,"summary":"Add a greeting banner at the top of the page.","ops":[{"op":"appendHTML","selector":"body","position":"prepend","html":"<div style=\\"padding:12px 16px;background:#1f6feb;color:#fff;font:600 16px system-ui;text-align:center\\">Hello</div>"}]}
+
+Request: "let me compare these cars" (each card has aug ids; name in the title, price in the price element) ->
+{"version":1,"summary":"Add an interactive compare list for the cars.","ops":[{"op":"collect","itemSelector":".vehicle-card","panelTitle":"Compare cars","mode":"compare","buttonLabel":"Compare","titleField":{"selector":".vehicle-name"},"fields":[{"label":"Price","selector":".vehicle-price"},{"label":"Seats","selector":".seats"}]}]}
 
 Request: "summarize this page" ->
 {"version":1,"summary":"Page summary.","ops":[],"answer":"This page is a news article about climate policy changes in 2025. It covers three main points: new emissions targets, renewable energy subsidies, and international agreements. The article includes quotes from several officials and links to related coverage."}` + searchBlock;

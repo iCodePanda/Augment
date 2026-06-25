@@ -105,10 +105,34 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     post(port, { type: "META", meta: extract.meta });
   }
 
-  const parsed = parsePlan(raw);
+  let parsed = parsePlan(raw);
   if (!parsed.ok) {
-    post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
-    return;
+    // Repair pass: some providers don't enforce JSON output (notably Backboard, which ignores
+    // json_output while web search is active), so the model occasionally replies in prose with
+    // no JSON plan. Retry once in strict JSON mode (search off → json_output on) before giving up.
+    post(port, { type: "STATUS", message: "Tidying up the response…" });
+    const stopRepairKeepAlive = startKeepAlive();
+    let repairRaw = "";
+    try {
+      const repair = await generateCompletion(settings, apiKey, {
+        system,
+        user: `${user}\n\nIMPORTANT: Respond with ONLY the JSON Augmentation Plan object described above — no prose, no explanation, no markdown fences.`,
+        history,
+        searchEnabled: false,
+      });
+      repairRaw = repair.content;
+    } catch {
+      /* fall through to the error below */
+    } finally {
+      stopRepairKeepAlive();
+    }
+    console.log("[Augment] repair (JSON-mode) response:", repairRaw.slice(0, 2000));
+    const reparsed = repairRaw ? parsePlan(repairRaw) : parsed;
+    if (!reparsed.ok) {
+      post(port, { type: "ERROR", message: `The model returned an invalid plan (${parsed.error}). Try rephrasing.` });
+      return;
+    }
+    parsed = reparsed;
   }
 
   // Let the user know if the model searched the web for data. We trust the provider's own
@@ -251,23 +275,57 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 /** Replay saved plans for a freshly-loaded tab. Re-tags the DOM before each plan so the
  *  [aug="N"] selectors resolve to the same elements (the serializer numbers deterministically),
- *  then applies the plan. Best-effort: silent on any failure. */
+ *  then applies the plan. SPA frameworks (e.g. React) often re-render after load and wipe our
+ *  injected DOM, so we watch our injected-node count for a few seconds and re-apply if it drops
+ *  — re-applying only on an actual wipe means static pages don't flicker. Best-effort: silent on
+ *  any failure. */
 async function reapplySaved(tabId: number, tab: chrome.tabs.Tab): Promise<void> {
   const url = tab.url;
   if (!url || isRestricted(url)) return;
   const entry = await getSavedEntry(url);
   if (!entry || entry.plans.length === 0) return;
+  const stopKeepAlive = startKeepAlive();
   try {
     await ensureContentScript(tabId);
-    for (const plan of entry.plans) {
-      // Re-assign aug refs on the live DOM (large budget so every referenced node is tagged),
-      // then apply. Mirrors the original extract→apply sequence for a faithful replay.
-      await sendToTab(tabId, { type: "EXTRACT_DOM", maxChars: 1_000_000 });
-      await sendToTab(tabId, { type: "APPLY_PLAN", plan });
+
+    // Idempotent (re)application: clear any prior injected nodes, then re-tag + re-apply each
+    // plan. Mirrors the original extract→apply sequence for a faithful replay.
+    const applyAll = async (): Promise<void> => {
+      await sendToTab(tabId, { type: "RESET" });
+      for (const plan of entry.plans) {
+        await sendToTab(tabId, { type: "EXTRACT_DOM", maxChars: 1_000_000 });
+        await sendToTab(tabId, { type: "APPLY_PLAN", plan });
+      }
+    };
+    const injectedCount = async (): Promise<number> => {
+      const res = (await sendToTab(tabId, { type: "HAS_AUGMENTS" })) as
+        | { ok: boolean; count?: number }
+        | undefined;
+      return res?.count ?? 0;
+    };
+
+    await applyAll();
+    let expected = await injectedCount();
+
+    // Poll briefly: if the page re-renders and removes our nodes, re-apply.
+    for (let i = 0; i < 12 && expected > 0; i++) {
+      await delay(500);
+      const now = await injectedCount();
+      if (now < expected) {
+        await applyAll();
+        expected = await injectedCount();
+      }
     }
   } catch {
     /* best-effort; ignore */
+  } finally {
+    stopKeepAlive();
   }
+}
+
+/** Promise-based delay used to space out reapply checks. */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {

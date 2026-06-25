@@ -31,6 +31,7 @@ export type SwToContent =
   | { type: "PING" }
   | { type: "EXTRACT_DOM"; maxChars?: number }
   | { type: "APPLY_PLAN"; plan: AugmentationPlan }
+  | { type: "HAS_AUGMENTS" }
   | { type: "TOGGLE"; enabled: boolean }
   | { type: "RESET" };
 
