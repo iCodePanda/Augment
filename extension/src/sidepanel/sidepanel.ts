@@ -58,6 +58,11 @@ const DEMOS: { title: string; website: string; prompt: string }[] = [
     website: "https://www.sixt.com/",
     prompt: "Show me the fuel economy for all the cars on this page. Add the info to each car card on the page",
   },
+  {
+    title: "Remove ads",
+    website: "https://jujutsu-kaisen.fandom.com/wiki/Satoru_Gojo",
+    prompt: "Remove the advertisements from this page",
+  },
 ];
 
 void init();
