@@ -10,6 +10,7 @@ import { getModelContextLimit } from "../shared/llm/gateway";
 import type { ChatMessage } from "../shared/llm/gateway";
 import { parsePlan } from "../shared/plan";
 import type { PanelToSw, SwToPanel, ExtractResult, ApplyResult } from "../shared/types";
+import { appendSavedPlan, clearSavedPlans, getSavedEntry } from "./store";
 
 // Per-tab conversation history (cleared on reset, tab close, or navigation).
 const tabHistory = new Map<number, ChatMessage[]>();
@@ -146,6 +147,9 @@ async function runAugment(port: chrome.runtime.Port, prompt: string): Promise<vo
     return;
   }
 
+  // Persist so the change survives a page refresh — re-applied automatically on next load.
+  if (tab.url) await appendSavedPlan(tab.url, extract.title || tab.title || "", parsed.plan);
+
   post(port, {
     type: "DONE",
     summary: parsed.plan.summary || "Done.",
@@ -206,11 +210,16 @@ async function resetPage(port: chrome.runtime.Port): Promise<void> {
     return;
   }
   const res = await sendToTab(tab.id, { type: "RESET" });
+  if (tab.url) await clearSavedPlans(tab.url);
+  tabHistory.delete(tab.id!);
   if (res && (res as { ok: boolean }).ok) {
-    tabHistory.delete(tab.id!);
     post(port, { type: "DONE", summary: "Page reset to its original state.", appliedCount: 0 });
   } else {
-    post(port, { type: "ERROR", message: "Nothing to reset on this page." });
+    post(port, {
+      type: "DONE",
+      summary: "No active changes to undo. Cleared any saved changes for this page.",
+      appliedCount: 0,
+    });
   }
 }
 
@@ -222,11 +231,44 @@ async function togglePage(enabled: boolean): Promise<void> {
 
 // ---- helpers ----
 
-// Clear conversation history when a tab is closed or navigates to a new page.
-chrome.tabs.onRemoved.addListener((tabId) => tabHistory.delete(tabId));
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.url) tabHistory.delete(tabId);
+// Per-load guard so saved augmentations are replayed exactly once per page load.
+const reapplyDone = new Set<number>();
+
+// Clear conversation history when a tab is closed or navigates away, and re-apply any
+// saved augmentations once the page has finished loading (so changes survive refreshes).
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabHistory.delete(tabId);
+  reapplyDone.delete(tabId);
 });
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) tabHistory.delete(tabId);
+  if (changeInfo.status === "loading" || changeInfo.url) reapplyDone.delete(tabId);
+  if (changeInfo.status === "complete" && !reapplyDone.has(tabId)) {
+    reapplyDone.add(tabId);
+    void reapplySaved(tabId, tab);
+  }
+});
+
+/** Replay saved plans for a freshly-loaded tab. Re-tags the DOM before each plan so the
+ *  [aug="N"] selectors resolve to the same elements (the serializer numbers deterministically),
+ *  then applies the plan. Best-effort: silent on any failure. */
+async function reapplySaved(tabId: number, tab: chrome.tabs.Tab): Promise<void> {
+  const url = tab.url;
+  if (!url || isRestricted(url)) return;
+  const entry = await getSavedEntry(url);
+  if (!entry || entry.plans.length === 0) return;
+  try {
+    await ensureContentScript(tabId);
+    for (const plan of entry.plans) {
+      // Re-assign aug refs on the live DOM (large budget so every referenced node is tagged),
+      // then apply. Mirrors the original extract→apply sequence for a faithful replay.
+      await sendToTab(tabId, { type: "EXTRACT_DOM", maxChars: 1_000_000 });
+      await sendToTab(tabId, { type: "APPLY_PLAN", plan });
+    }
+  } catch {
+    /* best-effort; ignore */
+  }
+}
 
 async function getActiveTab(): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
