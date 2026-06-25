@@ -34,6 +34,15 @@ const els = {
   prompt: $<HTMLTextAreaElement>("prompt"),
   run: $<HTMLButtonElement>("run"),
   toggle: $<HTMLInputElement>("toggle"),
+  undo: $<HTMLButtonElement>("undo"),
+  redo: $<HTMLButtonElement>("redo"),
+  tabAugment: $<HTMLButtonElement>("tab-btn-augment"),
+  tabHistory: $<HTMLButtonElement>("tab-btn-history"),
+  panelAugment: $("panel-augment"),
+  panelHistory: $("panel-history"),
+  historyList: $("history-list"),
+  historyCount: $("history-count"),
+  clearHistory: $<HTMLButtonElement>("clear-history"),
   log: $("log"),
   toast: $("toast"),
   progress: $("progress"),
@@ -93,6 +102,11 @@ async function init(): Promise<void> {
   els.saveSettings.addEventListener("click", onSaveSettings);
   els.run.addEventListener("click", onRun);
   els.toggle.addEventListener("change", onToggle);
+  els.undo.addEventListener("click", onUndo);
+  els.redo.addEventListener("click", onRedo);
+  els.tabAugment.addEventListener("click", () => switchTab("augment"));
+  els.tabHistory.addEventListener("click", () => switchTab("history"));
+  els.clearHistory.addEventListener("click", onClearHistory);
   els.prompt.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -122,10 +136,15 @@ async function init(): Promise<void> {
   });
   // Refresh suggestions when the user switches tabs or a page finishes loading.
   chrome.tabs.onActivated.addListener(scheduleSuggestions);
+  chrome.tabs.onActivated.addListener(requestHistory);
   chrome.tabs.onUpdated.addListener((_id, info, tab) => {
-    if (info.status === "complete" && tab.active) scheduleSuggestions();
+    if (info.status === "complete" && tab.active) {
+      scheduleSuggestions();
+      requestHistory();
+    }
   });
   requestSuggestions();
+  requestHistory();
 }
 
 /** Grow the prompt textarea to fit its content, up to a max height (then it scrolls). */
@@ -351,7 +370,115 @@ function onToggle(): void {
   port.disconnect();
 }
 
-function send(message: { type: "RUN_AUGMENT"; prompt: string } | { type: "RESET" }): void {
+function onUndo(): void {
+  if (busy || els.undo.disabled) return;
+  setBusy(true);
+  send({ type: "UNDO" });
+}
+
+function onRedo(): void {
+  if (busy || els.redo.disabled) return;
+  setBusy(true);
+  send({ type: "REDO" });
+}
+
+function onClearHistory(): void {
+  if (busy || els.clearHistory.disabled) return;
+  if (!window.confirm("Clear all changes and saved history for this page? This can't be undone.")) return;
+  setBusy(true);
+  send({ type: "RESET" });
+}
+
+/** Ask the service worker for the current undo/redo change summaries (on load or tab switch). */
+function requestHistory(): void {
+  const port = chrome.runtime.connect({ name: "augment" });
+  port.onMessage.addListener((msg: SwToPanel) => {
+    if (msg.type === "HISTORY") updateHistory(msg.undo, msg.redo);
+    port.disconnect();
+  });
+  port.postMessage({ type: "HISTORY" });
+}
+
+/** Show the Augment or History panel. */
+function switchTab(name: "augment" | "history"): void {
+  const isHistory = name === "history";
+  els.panelAugment.classList.toggle("hidden", isHistory);
+  els.panelHistory.classList.toggle("hidden", !isHistory);
+  els.tabAugment.classList.toggle("is-active", !isHistory);
+  els.tabHistory.classList.toggle("is-active", isHistory);
+  els.tabAugment.setAttribute("aria-selected", String(!isHistory));
+  els.tabHistory.setAttribute("aria-selected", String(isHistory));
+  // The demo cheatsheet belongs to the Augment flow only.
+  els.demoFab.classList.toggle("hidden", isHistory);
+  if (isHistory) {
+    closeDemoList();
+    requestHistory();
+  }
+}
+
+let lastHistory: { undo: string[]; redo: string[] } = { undo: [], redo: [] };
+
+/** Update undo/redo buttons, the tab count, and the history list from the latest summaries. */
+function updateHistory(undo: string[], redo: string[]): void {
+  lastHistory = { undo, redo };
+  els.undo.disabled = busy || undo.length === 0;
+  els.redo.disabled = busy || redo.length === 0;
+  els.clearHistory.disabled = busy || (undo.length === 0 && redo.length === 0);
+  els.undo.title = undo.length ? `Undo: ${undo[undo.length - 1]}` : "Nothing to undo";
+  els.redo.title = redo.length ? `Redo: ${redo[redo.length - 1]}` : "Nothing to redo";
+  els.historyCount.textContent = undo.length ? String(undo.length) : "";
+  els.historyCount.classList.toggle("show", undo.length > 0);
+  renderHistory(undo, redo);
+}
+
+/** Render the stack of changes: applied (newest first), then any undone changes below. */
+function renderHistory(undo: string[], redo: string[]): void {
+  els.historyList.replaceChildren();
+  if (undo.length === 0 && redo.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "history-empty";
+    empty.textContent = "No changes yet. Augmentations you apply will be listed here.";
+    els.historyList.appendChild(empty);
+    return;
+  }
+  for (let i = undo.length - 1; i >= 0; i--) {
+    els.historyList.appendChild(historyItem(undo[i], i + 1, "applied", i === undo.length - 1));
+  }
+  if (redo.length > 0) {
+    const label = document.createElement("div");
+    label.className = "history-section-label";
+    label.textContent = "Undone — redo to restore";
+    els.historyList.appendChild(label);
+    for (let i = redo.length - 1; i >= 0; i--) {
+      els.historyList.appendChild(historyItem(redo[i], null, "undone", false));
+    }
+  }
+}
+
+function historyItem(summary: string, index: number | null, kind: "applied" | "undone", isTop: boolean): HTMLElement {
+  const item = document.createElement("div");
+  item.className = `history-item ${kind}${isTop ? " is-top" : ""}`;
+
+  const dot = document.createElement("span");
+  dot.className = "history-dot";
+
+  const text = document.createElement("span");
+  text.className = "history-summary";
+  text.textContent = summary;
+
+  item.append(dot, text);
+  if (index != null) {
+    const idx = document.createElement("span");
+    idx.className = "history-index";
+    idx.textContent = `#${index}`;
+    item.append(idx);
+  }
+  return item;
+}
+
+function send(
+  message: { type: "RUN_AUGMENT"; prompt: string } | { type: "RESET" } | { type: "UNDO" } | { type: "REDO" }
+): void {
   const port = chrome.runtime.connect({ name: "augment" });
   port.onMessage.addListener((msg: SwToPanel) => handleSwMessage(msg, port));
   port.onDisconnect.addListener(() => setBusy(false));
@@ -396,6 +523,9 @@ function handleSwMessage(msg: SwToPanel, port: chrome.runtime.Port): void {
       addLog(msg.answer, "ok");
       finish(port);
       break;
+    case "HISTORY":
+      updateHistory(msg.undo, msg.redo);
+      break;
     case "REFUSED":
       addLog(`✗ ${msg.reason}`, "refused");
       finish(port);
@@ -417,6 +547,9 @@ function setBusy(value: boolean): void {
   els.run.disabled = value;
   els.run.innerHTML = value ? '<span class="btn-spinner"></span>Working…' : "Augment page";
   els.progress.classList.toggle("hidden", !value);
+  els.undo.disabled = value || lastHistory.undo.length === 0;
+  els.redo.disabled = value || lastHistory.redo.length === 0;
+  els.clearHistory.disabled = value || (lastHistory.undo.length === 0 && lastHistory.redo.length === 0);
   if (!value) hideThinking();
 }
 
